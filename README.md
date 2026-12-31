@@ -8,7 +8,7 @@ SkillBridge is maintained on the existing Java Servlet + JSP + PostgreSQL archit
 - Apache Tomcat 10.1+
 - Maven
 - PostgreSQL + pgAdmin 4
-- Bootstrap 5.3, HTML, CSS and browser JavaScript
+- Bootstrap 5.3, HTML, CSS and JavaScript
 
 ## Setup
 1. Install JDK 17+, Maven, PostgreSQL and Tomcat 10.1.
