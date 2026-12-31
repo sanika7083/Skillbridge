@@ -1,0 +1,8 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Run SkillBridge", "type": "process", "command": "cmd", "args": ["/c", ".\\run.bat"],
+      "group": { "kind": "build", "isDefault": true }, "problemMatcher": [] },
+    { "label": "Stop Tomcat", "type": "process", "command": "cmd", "args": ["/c", ".\\stop.bat"], "problemMatcher": [] }
+  ]
+}

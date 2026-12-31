@@ -1,0 +1,1642 @@
+﻿
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\error.html ==========
+
+<!doctype html><title>SkillBridge</title><p>Something went wrong. Check that PostgreSQL is running, then try again.</p>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\index.jsp ==========
+
+<% response.sendRedirect(request.getContextPath()+"/login"); %>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\css\app.css ==========
+
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap');
+:root{--ink:#14213d;--muted:#6b7890;--teal:#087e78;--teal-dark:#075e5a;--line:#e6ebf1;--surface:#fff;--bg:#f5f7fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:'DM Sans',sans-serif}.navbar{background:#fff;border-bottom:1px solid var(--line);min-height:68px}.brand{font-family:Manrope,sans-serif;color:var(--teal)!important;font-size:1.45rem;font-weight:800}.brand-dot{color:#f0a44b}.auth{max-width:27rem;margin:6vh auto;border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 55px #1b31500d}.btn-primary{--bs-btn-bg:var(--teal);--bs-btn-border-color:var(--teal);--bs-btn-hover-bg:var(--teal-dark);--bs-btn-hover-border-color:var(--teal-dark);font-weight:600}.form-control,.form-select{border-color:#dce3ec;border-radius:10px;padding:.68rem .8rem}.form-control:focus,.form-select:focus{border-color:#53aaa4;box-shadow:0 0 0 .2rem #087e7818}.sidebar{background:#fff;min-height:calc(100vh - 68px);border-right:1px solid var(--line)}.sidebar a{display:block;text-decoration:none;color:#5b6880;padding:11px 13px;border-radius:10px;margin:3px 0;font-weight:600;font-size:.94rem}.sidebar a:hover,.sidebar a.active{background:#eaf6f4;color:var(--teal)}.eyebrow{font-size:.69rem;letter-spacing:.16em;font-weight:800;color:#8290a5}.hero-panel{background:linear-gradient(115deg,#103b4b,#087e78 72%,#29a59a);color:#fff;border-radius:22px;padding:36px 40px;position:relative;overflow:hidden}.hero-panel:after{content:'';position:absolute;width:260px;height:260px;border:1px solid #ffffff26;border-radius:50%;right:7%;top:-115px;box-shadow:0 0 0 28px #ffffff0b,0 0 0 58px #ffffff08}.hero-panel h1{font:800 clamp(2rem,4vw,3rem) Manrope,sans-serif;margin:12px 0}.hero-panel h1 span{color:#b9f1df}.hero-panel p{color:#d6f1e9;max-width:600px}.hero-panel .btn{position:relative;z-index:1;color:var(--teal-dark);font-weight:700}.stat-card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 25px #1b315008}.stat-card{padding:20px;height:100%}.stat-label{color:var(--muted);font-size:.84rem;font-weight:600}.stat-value{font:800 2.1rem Manrope,sans-serif;margin:7px 0;color:var(--ink)}.stat-note{font-size:.78rem;color:#8793a5}.quick-links a,.resource-row{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}.quick-links a:last-child,.resource-row:last-child{border:0}.quick-links a span{color:var(--teal);font-size:1.2rem}.resource-row a{color:var(--teal);font-weight:700;text-decoration:none}.badge{font-weight:600}@media(max-width:991px){.sidebar{min-height:auto;display:flex;gap:4px;overflow-x:auto;white-space:nowrap;border-right:0;border-bottom:1px solid var(--line)}.sidebar .eyebrow{display:none}.sidebar a{display:inline-block}.hero-panel{padding:27px 23px}}
+
+/* SkillBridge official logo */
+.brand-logo {
+    display: block;
+    width: auto;
+    height: 46px;
+    max-width: 210px;
+    object-fit: contain;
+    object-position: left center;
+}
+
+.navbar .brand {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 0;
+}
+
+.auth-brand-logo {
+    height: 54px;
+    max-width: 230px;
+    margin-bottom: 20px;
+}
+
+@media (max-width: 576px) {
+    .brand-logo {
+        height: 40px;
+        max-width: 175px;
+    }
+}
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\certificates.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>My Certificates | SkillBridge</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <style>
+        body {
+            background: #f4f6fb;
+            font-family: 'Segoe UI', sans-serif;
+            color: #26334d;
+        }
+
+        .navbar {
+            background: #fff;
+            box-shadow: 0 3px 15px rgba(0,0,0,.06);
+        }
+
+        .brand-logo {
+            height: 45px;
+            max-width: 210px;
+            object-fit: contain;
+        }
+
+        .hero {
+            background: linear-gradient(120deg, #182d52, #315b91);
+            color: white;
+            border-radius: 22px;
+            padding: 34px;
+            margin-top: 28px;
+            box-shadow: 0 12px 30px rgba(25,45,80,.16);
+        }
+
+        .panel {
+            background: white;
+            border-radius: 18px;
+            padding: 25px;
+            box-shadow: 0 5px 22px rgba(0,0,0,.05);
+            margin-top: 25px;
+        }
+
+        .certificate-card {
+            border: 1px solid #e8eaf0;
+            border-radius: 15px;
+            padding: 20px;
+            height: 100%;
+            transition: .2s;
+        }
+
+        .certificate-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        .gold {
+            color: #b58a36;
+        }
+
+        .btn-gold {
+            background: #bd923e;
+            color: white;
+            border: none;
+        }
+
+        .btn-gold:hover {
+            background: #a77c2c;
+            color: white;
+        }
+
+        .status {
+            background: #eaf7ef;
+            color: #25834c;
+            border-radius: 20px;
+            padding: 5px 12px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+    </style>
+</head>
+
+<body>
+
+<nav class="navbar navbar-expand-lg">
+    <div class="container">
+        <a class="navbar-brand"
+           href="${pageContext.request.contextPath}/app/dashboard">
+            <img class="brand-logo"
+                 src="${pageContext.request.contextPath}/assets/logo.png"
+                 alt="SkillBridge">
+        </a>
+
+        <a class="btn btn-outline-primary"
+           href="${pageContext.request.contextPath}/app/dashboard">
+            Dashboard
+        </a>
+    </div>
+</nav>
+
+<div class="container pb-5">
+
+    <section class="hero">
+        <h2 class="fw-bold">My Certificates</h2>
+        <p class="mb-0">
+            Celebrate your learning journey with verified SkillBridge certificates.
+        </p>
+    </section>
+
+    <c:if test="${param.issued == '1'}">
+        <div class="alert alert-success mt-3">
+            Your certificate has been issued successfully!
+        </div>
+    </c:if>
+
+    <c:if test="${param.alreadyIssued == '1'}">
+        <div class="alert alert-info mt-3">
+            A certificate has already been issued for this session.
+        </div>
+    </c:if>
+
+    <section class="panel">
+        <h4 class="fw-bold mb-3">Eligible Completed Sessions</h4>
+        <p class="text-secondary">
+            Certificates can be issued after both participants confirm session completion.
+        </p>
+
+        <div class="row g-3">
+
+            <c:forEach var="item" items="${eligibleSessions}">
+                <div class="col-md-6 col-lg-4">
+                    <div class="certificate-card">
+                        <div class="gold fw-bold mb-2">
+                            <i class="bi bi-award"></i> COMPLETED
+                        </div>
+
+                        <h5 class="fw-bold">
+                            <c:out value="${item.skillName}"/>
+                        </h5>
+
+                        <p class="text-secondary small">
+                            Session #${item.sessionId}
+                        </p>
+
+                        <p class="small">
+                            Completion:
+                            <c:out value="${item.completionDate}"/>
+                        </p>
+
+                        <form method="post"
+                              action="${pageContext.request.contextPath}/app/certificates">
+
+                            <input type="hidden" name="csrf"
+                                   value="${sessionScope.csrf}">
+
+                            <input type="hidden" name="action" value="issue">
+
+                            <input type="hidden" name="sessionId"
+                                   value="${item.sessionId}">
+
+                            <button class="btn btn-gold w-100"
+                                    type="submit">
+                                Issue Certificate
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </c:forEach>
+
+            <c:if test="${empty eligibleSessions}">
+                <div class="col-12">
+                    <div class="text-center text-secondary py-4">
+                        <h5>No eligible completed sessions yet.</h5>
+                        <p>Complete a session with both participants' confirmation to earn a certificate.</p>
+                    </div>
+                </div>
+            </c:if>
+
+        </div>
+    </section>
+
+    <section class="panel">
+        <h4 class="fw-bold mb-4">Issued Certificates</h4>
+
+        <div class="row g-3">
+
+            <c:forEach var="cert" items="${issuedCertificates}">
+                <div class="col-md-6 col-lg-4">
+                    <div class="certificate-card">
+
+                        <span class="status">VERIFIED RECORD</span>
+
+                        <h5 class="fw-bold mt-3">
+                            <c:out value="${cert.skill}"/>
+                        </h5>
+
+                        <p class="small text-secondary mb-1">
+                            Certificate ID
+                        </p>
+
+                        <p class="fw-bold gold">
+                            <c:out value="${cert.code}"/>
+                        </p>
+
+                        <p class="small text-secondary">
+                            Completed:
+                            <c:out value="${cert.completionDate}"/>
+                        </p>
+
+                        <a class="btn btn-primary w-100"
+                           href="${pageContext.request.contextPath}/app/certificates/download?id=${cert.id}">
+                            Download PDF
+                        </a>
+                    </div>
+                </div>
+            </c:forEach>
+
+            <c:if test="${empty issuedCertificates}">
+                <div class="col-12 text-center text-secondary py-3">
+                    No certificates issued yet.
+                </div>
+            </c:if>
+
+        </div>
+    </section>
+
+</div>
+
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\dashboard.jsp ==========
+
+<%@ page contentType="text/html;charset=UTF-8" %><%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkillBridge | Dashboard</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet"></head><body>
+<nav class="navbar px-4"><a class="navbar-brand brand" href="${pageContext.request.contextPath}/app/dashboard"><img class="brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge"></a><div class="ms-auto d-flex align-items-center gap-3"><span class="text-muted">Welcome, <c:out value="${sessionScope.userName}"/></span><form method="post" action="${pageContext.request.contextPath}/logout"><input type="hidden" name="csrf" value="${sessionScope.csrf}"><button class="btn btn-outline-secondary btn-sm">Log out</button></form></div></nav>
+<div class="container-fluid"><div class="row"><aside class="col-lg-2 sidebar p-3"><div class="eyebrow mb-3">WORKSPACE</div><a class="active" href="dashboard">Overview</a><a href="profile">My profile</a><a href="skills">My skills</a><a href="partners">Find partners</a><a href="requests">Learning requests</a><a href="sessions">Sessions</a><a href="community">Community</a><a href="resources">Resources</a><a href="notifications">Notifications</a><a href="wallet">Wallet</a><a href="achievements">Achievements</a></aside>
+<main class="col-lg-10 p-4 p-xl-5"><div class="hero-panel mb-4"><div class="eyebrow">YOUR LEARNING JOURNEY</div><h1>Grow skills. <span>Share knowledge.</span></h1><p>Connect with people, exchange expertise and build something meaningful.</p><a href="skills" class="btn btn-light">Manage my skills â†’</a></div>
+<div class="row g-3 mb-4"><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Skills teaching</div><div class="stat-value">${stats[0]}</div><div class="stat-note">Ready to share</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Skills learning</div><div class="stat-value">${stats[1]}</div><div class="stat-note">Your learning goals</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Skill Coins</div><div class="stat-value">${stats[2]}</div><div class="stat-note">Wallet balance</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Sessions done</div><div class="stat-value">${stats[3]}</div><div class="stat-note">Completed sessions</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Upcoming</div><div class="stat-value">${stats[4]}</div><div class="stat-note">Scheduled sessions</div></div></div></div>
+<div class="row g-3"><div class="col-lg-7"><div class="panel p-4 h-100"><div class="d-flex justify-content-between"><h2 class="h5">Your SkillBridge space</h2><span class="badge text-bg-success">Live data</span></div><p class="text-muted">Build your profile and add the skills you can teach or want to learn. Your skills become the foundation for finding suitable learning partners.</p><div class="d-flex flex-wrap gap-2"><a class="btn btn-primary" href="skills">Add a skill</a><a class="btn btn-outline-primary" href="partners">Explore partners</a><a class="btn btn-outline-secondary" href="profile">Complete profile</a></div></div></div><div class="col-lg-5"><div class="panel p-4 h-100"><h2 class="h5">Quick access</h2><div class="quick-links"><a href="sessions">Manage learning sessions <span>â†’</span></a><a href="community">Visit community <span>â†’</span></a><a href="resources">Browse resources <span>â†’</span></a><a href="notifications">View notifications <span>â†’</span></a></div></div></div></div>
+</main></div></div></body></html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\forgot-password.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forgot Password | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+<main class="auth card p-4">
+<img class="brand-logo auth-brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+<p class="eyebrow mt-3">ACCOUNT RECOVERY</p>
+<h2 class="h4 fw-bold">Forgot your password?</h2>
+<p class="text-secondary">Enter your registered email address. We'll send you a verification code.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger"><c:out value="${error}"/></div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/forgot-password">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="email">Registered email</label>
+<input class="form-control mb-3" type="email" id="email" name="email" maxlength="150" required>
+<button class="btn btn-primary w-100">Send verification code</button>
+</form>
+
+<a class="mt-3 text-center" href="${pageContext.request.contextPath}/login">Back to Login</a>
+<p class="text-secondary small text-center mt-4 mb-0">Connect Skills. Exchange Knowledge. Grow Together.</p>
+</main>
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\login.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkillBridge | Login</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+
+<main class="auth card p-4">
+<img class="brand-logo auth-brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+<p class="text-secondary">Connect Skills. Exchange Knowledge. Grow Together.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger" role="alert"><c:out value="${error}"/></div>
+</c:if>
+
+<c:if test="${param.registered == 1}">
+<div class="alert alert-success">Account created. Log in to continue.</div>
+</c:if>
+
+<c:if test="${param.reset == 1}">
+<div class="alert alert-success">Password updated successfully. Please log in.</div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/login">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+<label class="form-label" for="email">Email</label>
+<input class="form-control mb-3" id="email" name="email" type="email" maxlength="150" required>
+
+<label class="form-label" for="password">Password</label>
+<input class="form-control mb-2" id="password" name="password" type="password" required>
+
+<div class="text-end mb-3">
+<a href="${pageContext.request.contextPath}/forgot-password" class="small fw-semibold">Forgot Password?</a>
+</div>
+
+<button class="btn btn-primary w-100">Log in</button>
+</form>
+
+<a class="mt-3 text-center" href="${pageContext.request.contextPath}/register">Create an account</a>
+</main>
+
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\module.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${module} | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+
+<body>
+
+<nav class="navbar navbar-expand-lg px-3">
+    <a class="navbar-brand brand"
+       href="${pageContext.request.contextPath}/app/dashboard">
+       <img class="brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+    </a>
+
+    <div class="ms-auto">
+        <span class="me-3 text-muted">
+            <c:out value="${sessionScope.userName}"/>
+        </span>
+
+        <form class="d-inline" method="post"
+              action="${pageContext.request.contextPath}/logout">
+            <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+            <button class="btn btn-outline-secondary btn-sm">Log out</button>
+        </form>
+    </div>
+</nav>
+
+<div class="container-fluid">
+<div class="row">
+
+<aside class="col-lg-2 sidebar p-3">
+    <a href="${pageContext.request.contextPath}/app/dashboard">Overview</a>
+    <a href="${pageContext.request.contextPath}/app/profile">My profile</a>
+    <a href="${pageContext.request.contextPath}/app/skills">My skills</a>
+    <a href="${pageContext.request.contextPath}/app/partners">Find partners</a>
+    <a href="${pageContext.request.contextPath}/app/requests">Learning requests</a>
+    <a href="${pageContext.request.contextPath}/app/sessions">Sessions</a>
+    <a href="${pageContext.request.contextPath}/app/community">Community</a>
+    <a href="${pageContext.request.contextPath}/app/resources">Resources</a>
+    <a href="${pageContext.request.contextPath}/app/notifications">Notifications</a>
+    <a href="${pageContext.request.contextPath}/app/wallet">Wallet</a>
+    <a href="${pageContext.request.contextPath}/app/achievements">Achievements</a>
+</aside>
+
+<main class="col-lg-10 p-4">
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+    <div>
+        <div class="eyebrow">SKILLBRIDGE WORKSPACE</div>
+        <h1 class="h2 text-capitalize">
+            <c:out value="${module}"/>
+        </h1>
+    </div>
+
+    <a class="btn btn-light"
+       href="${pageContext.request.contextPath}/app/dashboard">
+       Back to Dashboard
+    </a>
+</div>
+
+<c:if test="${not empty sessionScope.flash}">
+    <div class="alert alert-success">
+        <c:out value="${sessionScope.flash}"/>
+    </div>
+    <c:remove var="flash" scope="session"/>
+</c:if>
+
+<c:if test="${not empty sessionScope.flashError}">
+    <div class="alert alert-danger">
+        <c:out value="${sessionScope.flashError}"/>
+    </div>
+    <c:remove var="flashError" scope="session"/>
+</c:if>
+
+<c:choose>
+
+<!-- PROFILE -->
+
+<c:when test="${module eq 'profile'}">
+
+    <form class="panel p-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <div class="row g-3">
+
+            <div class="col-md-6">
+                <label class="form-label">Full name</label>
+                <input class="form-control" name="name"
+                       value="<c:out value='${rows[0].c1}'/>" required>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Email (read only)</label>
+                <input class="form-control"
+                       value="<c:out value='${rows[0].c2}'/>" disabled>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Mobile</label>
+                <input class="form-control" name="mobile"
+                       value="<c:out value='${rows[0].c3}'/>" required>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">College</label>
+                <input class="form-control" name="college"
+                       value="<c:out value='${rows[0].c4}'/>" required>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Course</label>
+                <input class="form-control" name="course"
+                       value="<c:out value='${rows[0].c5}'/>">
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Academic year</label>
+                <input class="form-control" name="year"
+                       value="<c:out value='${rows[0].c6}'/>">
+            </div>
+
+            <div class="col-12">
+                <label class="form-label">About me</label>
+                <textarea class="form-control" name="about" rows="4"><c:out value="${rows[0].c7}"/></textarea>
+            </div>
+
+        </div>
+
+        <button class="btn btn-primary mt-3">Save profile</button>
+    </form>
+
+</c:when>
+
+<!-- SKILLS -->
+
+<c:when test="${module eq 'skills'}">
+
+    <form class="panel p-3 mb-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <h2 class="h5">Add a skill</h2>
+
+        <div class="row g-2">
+
+            <div class="col-md-4">
+                <input class="form-control" name="name"
+                       placeholder="Skill name" required>
+            </div>
+
+            <div class="col-md-3">
+                <select class="form-select" name="type">
+                    <option value="teach">I can teach</option>
+                    <option value="learn">I want to learn</option>
+                </select>
+            </div>
+
+            <div class="col-md-5">
+                <input class="form-control" name="description"
+                       placeholder="Short description">
+            </div>
+
+        </div>
+
+        <button class="btn btn-primary mt-3">Save skill</button>
+    </form>
+
+    <div class="row g-3">
+
+        <c:forEach items="${rows}" var="r">
+
+            <div class="col-md-4">
+                <div class="panel p-3 h-100">
+
+                    <h3 class="h5">
+                        <c:out value="${r.c2}"/>
+                    </h3>
+
+                    <span class="badge text-bg-info">
+                        <c:out value="${r.c3}"/>
+                    </span>
+
+                    <p class="text-muted mt-2">
+                        <c:out value="${r.c5}"/>
+                    </p>
+
+                    <form method="post">
+                        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                        <input type="hidden" name="action" value="delete">
+                        <input type="hidden" name="id" value="${r.c1}">
+
+                        <button class="btn btn-sm btn-outline-danger">
+                            Remove
+                        </button>
+                    </form>
+
+                </div>
+            </div>
+
+        </c:forEach>
+
+        <c:if test="${empty rows}">
+            <div class="col-12">
+                <div class="panel p-4 text-center">
+                    No skills added yet.
+                </div>
+            </div>
+        </c:if>
+
+    </div>
+
+</c:when>
+
+<!-- COMMUNITY -->
+
+<c:when test="${module eq 'community'}">
+
+    <form class="panel p-3 mb-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <label class="form-label">Share with the community</label>
+
+        <input class="form-control mb-2"
+               name="category" placeholder="Category">
+
+        <textarea class="form-control" name="content"
+                  rows="3" maxlength="2000" required
+                  placeholder="Ask a question, share a tip or celebrate progress..."></textarea>
+
+        <button class="btn btn-primary mt-2">Publish post</button>
+    </form>
+
+    <c:forEach items="${rows}" var="r">
+
+        <article class="panel p-3 mb-3">
+
+            <div class="fw-semibold">
+                <c:out value="${r.c2}"/>
+                <span class="badge text-bg-light">
+                    <c:out value="${r.c3}"/>
+                </span>
+            </div>
+
+            <p class="mt-2 mb-2">
+                <c:out value="${r.c4}"/>
+            </p>
+
+            <small class="text-muted">
+                <c:out value="${r.c5}"/> Â·
+                <c:out value="${r.c6}"/> likes
+            </small>
+
+        </article>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- RESOURCES -->
+
+<c:when test="${module eq 'resources'}">
+
+    <form class="panel p-3 mb-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <div class="row g-2">
+
+            <div class="col-md-4">
+                <input class="form-control" name="title"
+                       placeholder="Resource title" required>
+            </div>
+
+            <div class="col-md-6">
+                <input class="form-control" name="url"
+                       type="url" placeholder="https://..." required>
+            </div>
+
+            <div class="col-md-2">
+                <input class="form-control" name="category"
+                       placeholder="Category">
+            </div>
+
+        </div>
+
+        <button class="btn btn-primary mt-3">Share resource</button>
+    </form>
+
+    <div class="panel p-3">
+
+        <c:forEach items="${rows}" var="r">
+
+            <div class="resource-row">
+
+                <div>
+                    <strong><c:out value="${r.c2}"/></strong>
+                    <div class="text-muted small">
+                        <c:out value="${r.c4}"/>
+                    </div>
+                </div>
+
+                <a href="<c:out value='${r.c3}'/>"
+                   target="_blank" rel="noopener noreferrer">
+                    Open resource â†’
+                </a>
+
+            </div>
+
+        </c:forEach>
+
+    </div>
+
+</c:when>
+
+<!-- NOTIFICATIONS -->
+
+<c:when test="${module eq 'notifications'}">
+
+    <form method="post" class="mb-3">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+        <input type="hidden" name="action" value="all">
+        <button class="btn btn-outline-primary">
+            Mark all as read
+        </button>
+    </form>
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2 d-flex justify-content-between">
+
+            <div>
+                <c:out value="${r.c2}"/>
+                <div class="small text-muted">
+                    <c:out value="${r.c5}"/>
+                </div>
+            </div>
+
+            <c:if test="${not r.c4}">
+                <form method="post">
+                    <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                    <input type="hidden" name="action" value="${r.c1}">
+
+                    <button class="btn btn-sm btn-outline-secondary">
+                        Mark read
+                    </button>
+                </form>
+            </c:if>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- REQUESTS -->
+
+<c:when test="${module eq 'requests'}">
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2">
+
+            <strong><c:out value="${r.c2}"/></strong>
+            Â· <c:out value="${r.c3}"/>
+
+            <span class="badge text-bg-light ms-2">
+                <c:out value="${r.c4}"/>
+            </span>
+
+            <c:if test="${r.c4 eq 'PENDING'}">
+
+                <div class="d-flex gap-2 mt-2">
+
+                    <form method="post">
+                        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                        <input type="hidden" name="id" value="${r.c1}">
+                        <input type="hidden" name="action" value="ACCEPTED">
+
+                        <button class="btn btn-sm btn-outline-success">
+                            Accept
+                        </button>
+                    </form>
+
+                    <form method="post">
+                        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                        <input type="hidden" name="id" value="${r.c1}">
+                        <input type="hidden" name="action" value="REJECTED">
+
+                        <button class="btn btn-sm btn-outline-danger">
+                            Reject
+                        </button>
+                    </form>
+
+                </div>
+
+            </c:if>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- SESSIONS -->
+
+<c:when test="${module eq 'sessions'}">
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2">
+
+            <strong><c:out value="${r.c2}"/></strong>
+
+            <div class="text-muted">
+                <c:out value="${r.c3}"/> Â·
+                <c:out value="${r.c4}"/> minutes Â·
+                <c:out value="${r.c5}"/>
+            </div>
+
+            <c:if test="${not empty r.c6}">
+                <a class="btn btn-sm btn-success mt-2"
+                   href="<c:out value='${r.c6}'/>"
+                   target="_blank" rel="noopener noreferrer">
+                    Join meeting
+                </a>
+            </c:if>
+
+            <c:if test="${r.c5 eq 'SCHEDULED'}">
+
+                <form method="post" class="mt-2">
+                    <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                    <input type="hidden" name="id" value="${r.c1}">
+                    <input type="hidden" name="action" value="cancel">
+
+                    <button class="btn btn-sm btn-outline-danger">
+                        Cancel session
+                    </button>
+                </form>
+
+                <form method="post" class="mt-2">
+                    <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                    <input type="hidden" name="id" value="${r.c1}">
+
+                    <input class="form-control form-control-sm d-inline-block w-auto"
+                           name="meetingLink" type="url"
+                           placeholder="Google Meet URL">
+
+                    <button class="btn btn-sm btn-outline-primary">
+                        Save meeting link
+                    </button>
+                </form>
+
+            </c:if>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- PARTNERS -->
+
+<c:when test="${module eq 'partners'}">
+
+    <form class="mb-3" method="get">
+        <input class="form-control" name="q"
+               value="<c:out value='${param.q}'/>"
+               placeholder="Search students by name or profile">
+
+        <button class="btn btn-primary mt-2">Search</button>
+    </form>
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2">
+
+            <strong><c:out value="${r.c2}"/></strong>
+
+            <div class="text-muted">
+                <c:out value="${r.c3}"/>
+            </div>
+
+            <p><c:out value="${r.c4}"/></p>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- WALLET -->
+
+<c:when test="${module eq 'wallet'}">
+
+    <c:choose>
+
+        <c:when test="${not empty rows}">
+            <c:forEach items="${rows}" var="r">
+
+                <div class="panel p-4">
+                    <div class="eyebrow">CURRENT SKILL COINS</div>
+
+                    <div class="display-4">
+                        <c:out value="${r.c1}"/>
+                    </div>
+
+                    <p class="text-muted">
+                        Your current Skill Coins balance.
+                    </p>
+                </div>
+
+            </c:forEach>
+        </c:when>
+
+        <c:otherwise>
+            <div class="panel p-4">
+                Your wallet balance is currently 0 coins.
+            </div>
+        </c:otherwise>
+
+    </c:choose>
+
+</c:when>
+
+<!-- ACHIEVEMENTS / CERTIFICATES -->
+
+<c:when test="${module eq 'achievements'}">
+
+    <div class="panel p-3">
+
+        <h2 class="h5 mb-3">My Certificates</h2>
+
+        <c:forEach items="${rows}" var="r">
+
+            <div class="resource-row">
+
+                <div>
+                    <strong>
+                        <c:out value="${r.c2}"/>
+                    </strong>
+
+                    <div class="small text-muted">
+                        Certificate:
+                        <c:out value="${r.c1}"/>
+                    </div>
+                </div>
+
+                <span class="text-muted">
+                    <c:out value="${r.c3}"/>
+                </span>
+
+            </div>
+
+        </c:forEach>
+
+        <c:if test="${empty rows}">
+            <p class="text-muted">
+                No certificates available yet.
+            </p>
+        </c:if>
+
+    </div>
+
+</c:when>
+
+</c:choose>
+
+</main>
+</div>
+</div>
+
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\register.jsp ==========
+
+<%@ page contentType="text/html;charset=UTF-8" %><%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet"></head><body>
+<main class="auth card p-4"><img class="brand-logo auth-brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+<c:if test="${not empty error}"><div class="alert alert-danger" role="alert"><c:out value="${error}"/></div></c:if>
+<form method="post" action="${pageContext.request.contextPath}/register"><input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="name">Full name</label><input class="form-control mb-3" id="name" name="name" type="text" maxlength="100" required>
+<label class="form-label" for="mobile">Mobile number</label><input class="form-control mb-3" id="mobile" name="mobile" type="tel" pattern="[6-9][0-9]{9}" required>
+<label class="form-label" for="college">College</label><input class="form-control mb-3" id="college" name="college" type="text" maxlength="150" required>
+<label class="form-label" for="email">Email</label><input class="form-control mb-3" id="email" name="email" type="email" maxlength="150" required>
+<label class="form-label" for="password">Password</label><input class="form-control mb-3" id="password" name="password" type="password" minlength="8" maxlength="72" required>
+<button class="btn btn-primary w-100">Create account</button></form><a class="mt-3" href="login">I already have an account</a>
+</main></body></html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\requests.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learning Requests | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+<style>
+.request-wrap{max-width:1180px;margin:auto}
+.request-hero{padding:30px;border-radius:22px;background:linear-gradient(120deg,#102d46,#176b72);color:#fff;margin-bottom:25px}
+.request-card{border:1px solid #e5edf0;border-radius:18px;background:#fff;padding:20px;height:100%;box-shadow:0 8px 24px rgba(16,45,70,.05)}
+.request-card:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(16,45,70,.09);transition:.2s}
+.status{display:inline-block;padding:6px 11px;border-radius:30px;font-size:12px;font-weight:700;text-transform:capitalize}
+.status-pending{background:#fff4d6;color:#946200}
+.status-accepted{background:#dff6e9;color:#137342}
+.status-cancelled{background:#fce7e7;color:#a52b2b}
+.muted{color:#6b7b87}
+</style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg px-3 bg-white border-bottom">
+ <a class="navbar-brand brand" href="${pageContext.request.contextPath}/app/dashboard">
+  <img class="brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+ </a>
+ <div class="ms-auto d-flex align-items-center gap-3">
+  <span class="muted"><c:out value="${sessionScope.userName}"/></span>
+  <form method="post" action="${pageContext.request.contextPath}/logout">
+   <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+   <button class="btn btn-outline-secondary btn-sm">Log out</button>
+  </form>
+ </div>
+</nav>
+
+<div class="container-fluid py-4">
+<div class="request-wrap">
+
+ <div class="request-hero">
+  <div class="small text-uppercase opacity-75 fw-bold">SkillBridge â€¢ Connect & Grow</div>
+  <h1 class="display-6 fw-bold mt-2">Learning Requests</h1>
+  <p class="mb-0 opacity-75">Discover skills, connect with learners and build knowledge together.</p>
+ </div>
+
+ <c:if test="${not empty sessionScope.flash}">
+  <div class="alert alert-success"><c:out value="${sessionScope.flash}"/></div>
+  <c:remove var="flash" scope="session"/>
+ </c:if>
+ <c:if test="${not empty sessionScope.flashError}">
+  <div class="alert alert-danger"><c:out value="${sessionScope.flashError}"/></div>
+  <c:remove var="flashError" scope="session"/>
+ </c:if>
+
+ <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+   <h2 class="h4 fw-bold mb-1">Explore skills to learn</h2>
+   <div class="muted">Send a request to a student offering a skill.</div>
+  </div>
+  <a class="btn btn-outline-secondary" href="${pageContext.request.contextPath}/app/dashboard">Back to Dashboard</a>
+ </div>
+
+ <form method="get" action="${pageContext.request.contextPath}/app/requests" class="row g-2 mb-4">
+  <div class="col-md-9">
+   <input class="form-control form-control-lg" name="q" value="<c:out value='${search}'/>"
+          placeholder="Search skill, student or description...">
+  </div>
+  <div class="col-md-3 d-grid">
+   <button class="btn btn-primary btn-lg">Search skills</button>
+  </div>
+ </form>
+
+ <div class="row g-3 mb-5">
+  <c:choose>
+   <c:when test="${empty skills}">
+    <div class="col-12"><div class="request-card text-center py-5">
+     <h3 class="h5">No matching skills found</h3>
+     <p class="muted mb-0">Try another search, or check again later.</p>
+    </div></div>
+   </c:when>
+   <c:otherwise>
+    <c:forEach items="${skills}" var="skill">
+     <div class="col-md-6 col-xl-4">
+      <div class="request-card">
+       <div class="d-flex justify-content-between align-items-start gap-2">
+        <span class="badge text-bg-light">Skill offered</span>
+        <span class="small muted">#<c:out value="${skill.id}"/></span>
+       </div>
+       <h3 class="h5 fw-bold mt-3"><c:out value="${skill.skillName}"/></h3>
+       <div class="fw-semibold"><c:out value="${skill.ownerName}"/></div>
+       <div class="small muted"><c:out value="${skill.college}"/></div>
+       <p class="muted mt-3 mb-3"><c:out value="${skill.description}"/></p>
+       <form method="post" action="${pageContext.request.contextPath}/app/requests">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+        <input type="hidden" name="action" value="send">
+        <input type="hidden" name="skillId" value="${skill.id}">
+        <button class="btn btn-primary w-100">Send learning request</button>
+       </form>
+      </div>
+     </div>
+    </c:forEach>
+   </c:otherwise>
+  </c:choose>
+ </div>
+
+ <div class="mb-3">
+  <h2 class="h4 fw-bold mb-1">Your request activity</h2>
+  <p class="muted">Track sent and received learning requests.</p>
+ </div>
+
+ <div class="row g-3">
+  <c:choose>
+   <c:when test="${empty requests}">
+    <div class="col-12"><div class="request-card text-center py-4">
+     <h3 class="h6">No requests yet</h3>
+     <p class="muted mb-0">Your sent and received requests will appear here.</p>
+    </div></div>
+   </c:when>
+   <c:otherwise>
+    <c:forEach items="${requests}" var="r">
+     <div class="col-lg-6">
+      <div class="request-card">
+       <div class="d-flex justify-content-between align-items-start gap-2">
+        <div>
+         <div class="small muted"><c:out value="${r.direction}"/></div>
+         <h3 class="h6 fw-bold mt-1 mb-1"><c:out value="${r.skillName}"/></h3>
+         <div class="muted small">With <c:out value="${r.otherName}"/></div>
+        </div>
+        <span class="status
+          ${r.status eq 'accepted' ? 'status-accepted' : ''}
+          ${r.status eq 'pending' ? 'status-pending' : ''}
+          ${r.status eq 'cancelled' ? 'status-cancelled' : ''}">
+         <c:out value="${r.status eq 'cancelled' ? 'Declined / Cancelled' : r.status}"/>
+        </span>
+       </div>
+
+       <div class="small muted mt-3">
+        Request #<c:out value="${r.id}"/> Â·
+        <c:out value="${r.createdAt}"/>
+       </div>
+
+       <c:if test="${r.direction eq 'Received by you' and r.status eq 'pending'}">
+        <div class="d-flex gap-2 mt-3">
+         <form method="post" action="${pageContext.request.contextPath}/app/requests">
+          <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+          <input type="hidden" name="action" value="accept">
+          <input type="hidden" name="requestId" value="${r.id}">
+          <button class="btn btn-success btn-sm">Accept</button>
+         </form>
+         <form method="post" action="${pageContext.request.contextPath}/app/requests">
+          <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+          <input type="hidden" name="action" value="decline">
+          <input type="hidden" name="requestId" value="${r.id}">
+          <button class="btn btn-outline-danger btn-sm">Decline</button>
+         </form>
+        </div>
+       </c:if>
+      </div>
+     </div>
+    </c:forEach>
+   </c:otherwise>
+  </c:choose>
+ </div>
+
+</div>
+</div>
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\reset-password.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Password | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+<main class="auth card p-4">
+<img class="brand-logo auth-brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+<p class="eyebrow mt-3">NEW PASSWORD</p>
+<h2 class="h4 fw-bold">Create a new password</h2>
+<p class="text-secondary">Choose a new password for your SkillBridge account.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger"><c:out value="${error}"/></div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/reset-password">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="password">New password</label>
+<input class="form-control mb-3" type="password" id="password" name="password" minlength="8" maxlength="72" required>
+
+<label class="form-label" for="confirmPassword">Confirm new password</label>
+<input class="form-control mb-3" type="password" id="confirmPassword" name="confirmPassword" minlength="8" maxlength="72" required>
+
+<button class="btn btn-primary w-100">Update password</button>
+</form>
+</main>
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\sessions.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learning Sessions | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+<style>
+.session-wrap{max-width:1180px;margin:auto}
+.session-hero{padding:32px;border-radius:22px;background:linear-gradient(120deg,#102d46,#176b72);color:white;margin-bottom:26px}
+.session-card{border:1px solid #e5edf0;border-radius:19px;background:#fff;padding:22px;height:100%;box-shadow:0 8px 24px rgba(16,45,70,.05)}
+.session-card:hover{box-shadow:0 12px 28px rgba(16,45,70,.1);transition:.2s}
+.muted{color:#6b7b87}
+.session-status{display:inline-block;padding:6px 12px;border-radius:30px;font-size:12px;font-weight:700;text-transform:capitalize}
+.scheduled{background:#e1efff;color:#18589a}
+.completed{background:#dff6e9;color:#137342}
+.cancelled{background:#fce7e7;color:#a52b2b}
+.section-title{font-weight:800;color:#17344a}
+</style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg px-3 bg-white border-bottom">
+ <a class="navbar-brand brand" href="${pageContext.request.contextPath}/app/dashboard">
+  <img class="brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+ </a>
+ <div class="ms-auto">
+  <a class="btn btn-outline-secondary btn-sm" href="${pageContext.request.contextPath}/app/dashboard">Dashboard</a>
+ </div>
+</nav>
+
+<div class="container-fluid py-4">
+<div class="session-wrap">
+
+ <div class="session-hero">
+  <div class="small text-uppercase fw-bold opacity-75">SkillBridge â€¢ Learn Together</div>
+  <h1 class="display-6 fw-bold mt-2">Learning Sessions</h1>
+  <p class="mb-0 opacity-75">Plan your learning meetings, connect with partners and track your progress.</p>
+ </div>
+
+ <c:if test="${not empty sessionScope.sessionFlash}">
+  <div class="alert alert-success"><c:out value="${sessionScope.sessionFlash}"/></div>
+  <c:remove var="sessionFlash" scope="session"/>
+ </c:if>
+ <c:if test="${not empty sessionScope.sessionFlashError}">
+  <div class="alert alert-danger"><c:out value="${sessionScope.sessionFlashError}"/></div>
+  <c:remove var="sessionFlashError" scope="session"/>
+ </c:if>
+
+ <section class="mb-5">
+  <h2 class="h4 section-title mb-1">Schedule a new session</h2>
+  <p class="muted mb-3">Only accepted learning requests can be scheduled.</p>
+
+  <div class="row g-3">
+   <c:choose>
+    <c:when test="${empty acceptedRequests}">
+     <div class="col-12">
+      <div class="session-card text-center py-4">
+       <h3 class="h6 fw-bold">No accepted requests available</h3>
+       <p class="muted mb-0">Once a learning request is accepted, you can schedule a session here.</p>
+      </div>
+     </div>
+    </c:when>
+    <c:otherwise>
+     <c:forEach items="${acceptedRequests}" var="r">
+      <div class="col-lg-6">
+       <div class="session-card">
+        <span class="badge text-bg-light">Accepted request #<c:out value="${r.id}"/></span>
+        <h3 class="h5 fw-bold mt-3"><c:out value="${r.skillName}"/></h3>
+        <p class="muted small mb-3">
+         <c:out value="${r.requesterName}"/> Â· <c:out value="${r.receiverName}"/>
+        </p>
+
+        <form method="post" action="${pageContext.request.contextPath}/app/sessions" class="row g-2">
+         <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+         <input type="hidden" name="action" value="schedule">
+         <input type="hidden" name="requestId" value="${r.id}">
+
+         <div class="col-md-6">
+          <label class="form-label small fw-semibold">Session date</label>
+          <input type="date" name="sessionDate" class="form-control" required>
+         </div>
+         <div class="col-md-6">
+          <label class="form-label small fw-semibold">Start time</label>
+          <input type="time" name="sessionTime" class="form-control" required>
+         </div>
+         <div class="col-12">
+          <label class="form-label small fw-semibold">Duration</label>
+          <select name="duration" class="form-select" required>
+           <option value="30">30 minutes</option>
+           <option value="45">45 minutes</option>
+           <option value="60" selected>60 minutes</option>
+           <option value="90">90 minutes</option>
+           <option value="120">2 hours</option>
+           <option value="180">3 hours</option>
+          </select>
+         </div>
+         <div class="col-12">
+          <label class="form-label small fw-semibold">Session agenda / notes</label>
+          <textarea name="notes" class="form-control" rows="2" maxlength="1000"
+                    placeholder="What would you like to learn in this session?"></textarea>
+         </div>
+         <div class="col-12 d-grid mt-2">
+          <button class="btn btn-primary">Schedule session</button>
+         </div>
+        </form>
+       </div>
+      </div>
+     </c:forEach>
+    </c:otherwise>
+   </c:choose>
+  </div>
+ </section>
+
+ <section>
+  <h2 class="h4 section-title mb-1">Your sessions</h2>
+  <p class="muted mb-3">Manage meetings, confirm completion and share feedback.</p>
+
+  <div class="row g-3">
+   <c:choose>
+    <c:when test="${empty sessions}">
+     <div class="col-12">
+      <div class="session-card text-center py-5">
+       <h3 class="h5 fw-bold">No sessions yet</h3>
+       <p class="muted mb-0">Your scheduled learning sessions will appear here.</p>
+      </div>
+     </div>
+    </c:when>
+    <c:otherwise>
+     <c:forEach items="${sessions}" var="s">
+      <div class="col-lg-6">
+       <div class="session-card">
+
+        <div class="d-flex justify-content-between align-items-start gap-2">
+         <div>
+          <span class="badge text-bg-light">Session #<c:out value="${s.id}"/></span>
+          <h3 class="h5 fw-bold mt-2 mb-1"><c:out value="${s.skillName}"/></h3>
+         </div>
+         <span class="session-status ${s.status eq 'scheduled' ? 'scheduled' : ''}
+           ${s.status eq 'completed' ? 'completed' : ''}
+           ${s.status eq 'cancelled' ? 'cancelled' : ''}">
+          <c:out value="${s.status}"/>
+         </span>
+        </div>
+
+        <div class="small muted mt-2">
+         <div><strong>Participants:</strong>
+          <c:out value="${s.requesterName}"/> and <c:out value="${s.receiverName}"/>
+         </div>
+         <div><strong>Date:</strong> <c:out value="${s.date}"/></div>
+         <div><strong>Time:</strong> <c:out value="${s.time}"/></div>
+         <div><strong>Duration:</strong> <c:out value="${s.duration}"/> minutes</div>
+         <div><strong>Schedule:</strong> <c:out value="${s.direction}"/></div>
+        </div>
+
+        <c:if test="${not empty s.notes}">
+         <div class="mt-3 p-3 rounded-3 bg-light small">
+          <strong>Agenda:</strong> <c:out value="${s.notes}"/>
+         </div>
+        </c:if>
+
+        <c:if test="${not empty s.meetingLink}">
+         <div class="mt-3">
+          <a class="btn btn-outline-primary btn-sm" href="<c:out value='${s.meetingLink}'/>"
+             target="_blank" rel="noopener noreferrer">Open meeting link</a>
+         </div>
+        </c:if>
+
+        <c:if test="${s.status eq 'scheduled'}">
+         <hr>
+         <form method="post" action="${pageContext.request.contextPath}/app/sessions" class="mb-3">
+          <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+          <input type="hidden" name="action" value="link">
+          <input type="hidden" name="sessionId" value="${s.id}">
+          <label class="form-label small fw-semibold">Meeting link (HTTP / HTTPS)</label>
+          <div class="input-group">
+           <input class="form-control" type="url" name="meetingLink"
+                  placeholder="https://meet.google.com/..." required>
+           <button class="btn btn-outline-primary">Save link</button>
+          </div>
+         </form>
+
+         <div class="d-flex flex-wrap gap-2">
+          <form method="post" action="${pageContext.request.contextPath}/app/sessions">
+           <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+           <input type="hidden" name="action" value="complete">
+           <input type="hidden" name="sessionId" value="${s.id}">
+           <button class="btn btn-success btn-sm">Confirm completion</button>
+          </form>
+          <form method="post" action="${pageContext.request.contextPath}/app/sessions"
+                onsubmit="return confirm('Are you sure you want to cancel this session?');">
+           <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+           <input type="hidden" name="action" value="cancel">
+           <input type="hidden" name="sessionId" value="${s.id}">
+           <button class="btn btn-outline-danger btn-sm">Cancel session</button>
+          </form>
+         </div>
+
+         <div class="small muted mt-2">
+          Completion confirmations: <c:out value="${s.completionCount}"/> / 2
+         </div>
+        </c:if>
+
+        <c:if test="${s.status eq 'completed'}">
+         <hr>
+         <div class="small text-success fw-semibold mb-2">
+          Session completed successfully.
+         </div>
+         <form method="post" action="${pageContext.request.contextPath}/app/sessions">
+          <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+          <input type="hidden" name="action" value="feedback">
+          <input type="hidden" name="sessionId" value="${s.id}">
+          <label class="form-label small fw-semibold">Your rating</label>
+          <select name="rating" class="form-select mb-2" required>
+           <option value="">Choose rating</option>
+           <option value="5">â˜…â˜…â˜…â˜…â˜… - Excellent</option>
+           <option value="4">â˜…â˜…â˜…â˜… - Very good</option>
+           <option value="3">â˜…â˜…â˜… - Good</option>
+           <option value="2">â˜…â˜… - Fair</option>
+           <option value="1">â˜… - Needs improvement</option>
+          </select>
+          <label class="form-label small fw-semibold">Feedback</label>
+          <textarea name="feedback" class="form-control mb-2" rows="2"
+                    maxlength="1000" placeholder="Share your learning experience..."></textarea>
+          <button class="btn btn-outline-primary btn-sm">Submit / Update feedback</button>
+         </form>
+         <div class="small muted mt-2">
+          Feedback submitted: <c:out value="${s.feedbackCount}"/> / 2
+         </div>
+        </c:if>
+
+       </div>
+      </div>
+     </c:forEach>
+    </c:otherwise>
+   </c:choose>
+  </div>
+ </section>
+
+</div>
+</div>
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\verify-certificate.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>Certificate Verification | SkillBridge</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <style>
+        body {
+            background: linear-gradient(135deg, #edf2fa, #f9f7f0);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Segoe UI', sans-serif;
+            padding: 20px;
+        }
+
+        .verify-card {
+            background: white;
+            border-radius: 22px;
+            padding: 35px;
+            max-width: 620px;
+            width: 100%;
+            box-shadow: 0 15px 45px rgba(0,0,0,.09);
+        }
+
+        .brand-logo {
+            height: 55px;
+            max-width: 220px;
+            object-fit: contain;
+        }
+
+        .valid {
+            color: #198754;
+        }
+
+        .invalid {
+            color: #dc3545;
+        }
+
+        .detail {
+            background: #f6f8fc;
+            border-radius: 12px;
+            padding: 13px 16px;
+            margin-top: 12px;
+        }
+
+        .detail small {
+            color: #758097;
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="verify-card">
+
+    <div class="text-center mb-4">
+        <img class="brand-logo"
+             src="${pageContext.request.contextPath}/assets/logo.png"
+             alt="SkillBridge">
+        <h3 class="fw-bold mt-3">Certificate Verification</h3>
+    </div>
+
+    <c:choose>
+        <c:when test="${valid}">
+            <div class="text-center valid mb-4">
+                <h2 class="fw-bold">Certificate Verified</h2>
+                <p>This certificate is an authentic SkillBridge record.</p>
+            </div>
+
+            <div class="detail">
+                <small>Learner Name</small>
+                <strong><c:out value="${certificate.learner}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Completed Skill</small>
+                <strong><c:out value="${certificate.skill}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Certificate ID</small>
+                <strong><c:out value="${certificate.code}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Completion Date</small>
+                <strong><c:out value="${certificate.completionDate}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Issued At</small>
+                <strong><c:out value="${certificate.issuedAt}"/></strong>
+            </div>
+        </c:when>
+
+        <c:otherwise>
+            <div class="text-center invalid">
+                <h2 class="fw-bold">Certificate Not Verified</h2>
+                <p>
+                    The certificate token is invalid or no matching certificate exists.
+                </p>
+            </div>
+        </c:otherwise>
+    </c:choose>
+
+    <div class="text-center mt-4">
+        <a href="${pageContext.request.contextPath}/"
+           class="btn btn-outline-primary">
+            Back to SkillBridge
+        </a>
+    </div>
+
+</div>
+
+</body>
+</html>
+
+
+
+========== FILE: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java\src\main\webapp\WEB-INF\views\verify-otp.jsp ==========
+
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verify OTP | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+<main class="auth card p-4">
+<img class="brand-logo auth-brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+<p class="eyebrow mt-3">SECURE VERIFICATION</p>
+<h2 class="h4 fw-bold">Verify your email</h2>
+<p class="text-secondary">Enter the 6-digit code sent to your registered email. It expires in 5 minutes.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger"><c:out value="${error}"/></div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/verify-otp">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="otp">Verification code</label>
+<input class="form-control mb-3 text-center fs-4" type="text" id="otp" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+<button class="btn btn-primary w-100">Verify OTP</button>
+</form>
+
+<a class="mt-3 text-center" href="${pageContext.request.contextPath}/forgot-password">Request another code</a>
+</main>
+</body>
+</html>
+

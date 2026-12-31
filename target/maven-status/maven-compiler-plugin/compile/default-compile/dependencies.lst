@@ -1,0 +1,13 @@
+classpath:C:\Users\Sanika Patil\.m2\repository\jakarta\servlet\jakarta.servlet-api\6.0.0\jakarta.servlet-api-6.0.0.jar	347613:1798634345298
+classpath:C:\Users\Sanika Patil\.m2\repository\jakarta\servlet\jsp\jstl\jakarta.servlet.jsp.jstl-api\3.0.0\jakarta.servlet.jsp.jstl-api-3.0.0.jar	46041:1798634347156
+classpath:C:\Users\Sanika Patil\.m2\repository\jakarta\el\jakarta.el-api\5.0.0\jakarta.el-api-5.0.0.jar	87908:1798634347601
+classpath:C:\Users\Sanika Patil\.m2\repository\org\glassfish\web\jakarta.servlet.jsp.jstl\3.0.1\jakarta.servlet.jsp.jstl-3.0.1.jar	3711043:1798634361038
+classpath:C:\Users\Sanika Patil\.m2\repository\org\postgresql\postgresql\42.7.7\postgresql-42.7.7.jar	1098916:1798634352294
+classpath:C:\Users\Sanika Patil\.m2\repository\org\mindrot\jbcrypt\0.4\jbcrypt-0.4.jar	17429:1798634349522
+classpath:C:\Users\Sanika Patil\.m2\repository\org\eclipse\angus\angus-mail\2.0.3\angus-mail-2.0.3.jar	498535:1798647231068
+classpath:C:\Users\Sanika Patil\.m2\repository\jakarta\activation\jakarta.activation-api\2.1.3\jakarta.activation-api-2.1.3.jar	66514:1798647231333
+classpath:C:\Users\Sanika Patil\.m2\repository\jakarta\mail\jakarta.mail-api\2.1.3\jakarta.mail-api-2.1.3.jar	236454:1798647231345
+classpath:C:\Users\Sanika Patil\.m2\repository\com\github\librepdf\openpdf\2.0.5\openpdf-2.0.5.jar	3637166:1798653082158
+classpath:C:\Users\Sanika Patil\.m2\repository\com\google\zxing\core\3.5.3\core-3.5.3.jar	607650:1798653084338
+classpath:C:\Users\Sanika Patil\.m2\repository\com\google\zxing\javase\3.5.3\javase-3.5.3.jar	38225:1798653083284
+classpath:C:\Users\Sanika Patil\.m2\repository\com\beust\jcommander\1.82\jcommander-1.82.jar	88407:1798653082622

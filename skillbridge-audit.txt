@@ -1,0 +1,2682 @@
+SKILLBRIDGE PROJECT AUDIT
+PROJECT: C:\Users\Sanika Patil\OneDrive\Documents\SkillBridge_Java\SkillBridge-Java
+
+========================================
+FILE: src\main\java\com\skillbridge\dao\UserDao.java
+========================================
+
+package com.skillbridge.dao;
+
+import com.skillbridge.util.Db;
+import java.sql.*;
+
+public class UserDao {
+
+    public record User(int id, String name, String hash, String role) {}
+
+    // Find user by email for login
+    public User findByEmail(String email) throws SQLException {
+
+        String sql = """
+            SELECT id, full_name, password_hash, role
+            FROM users
+            WHERE LOWER(email) = LOWER(?)
+            """;
+
+        try (Connection c = Db.get();
+             PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setString(1, email);
+
+            try (ResultSet r = p.executeQuery()) {
+
+                if (r.next()) {
+                    return new User(
+                        r.getInt("id"),
+                        r.getString("full_name"),
+                        r.getString("password_hash"),
+                        r.getString("role")
+                    );
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // Create user and wallet in one transaction
+    public void create(
+            String name,
+            String email,
+            String mobile,
+            String college,
+            String hash
+    ) throws SQLException {
+
+        try (Connection c = Db.get()) {
+
+            c.setAutoCommit(false);
+
+            try {
+                int userId;
+
+                String userSql = """
+                    INSERT INTO users
+                    (full_name, email, mobile, college, password_hash)
+                    VALUES (?, ?, ?, ?, ?)
+                    RETURNING id
+                    """;
+
+                try (PreparedStatement p =
+                        c.prepareStatement(userSql)) {
+
+                    p.setString(1, name);
+                    p.setString(2, email);
+                    p.setString(3, mobile);
+                    p.setString(4, college);
+                    p.setString(5, hash);
+
+                    try (ResultSet r = p.executeQuery()) {
+
+                        if (!r.next()) {
+                            throw new SQLException(
+                                "User registration failed."
+                            );
+                        }
+
+                        userId = r.getInt("id");
+                    }
+                }
+
+                // Actual database table is wallet (singular)
+                // coins has default value 0
+                String walletSql =
+                    "INSERT INTO wallet (user_id) VALUES (?)";
+
+                try (PreparedStatement p =
+                        c.prepareStatement(walletSql)) {
+
+                    p.setInt(1, userId);
+                    p.executeUpdate();
+                }
+
+                c.commit();
+
+            } catch (SQLException e) {
+
+                try {
+                    c.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+
+                throw e;
+            }
+        }
+    }
+
+    // Dashboard statistics
+    public int[] dashboard(int userId) throws SQLException {
+
+        String sql = """
+            SELECT
+                (SELECT COUNT(*)
+                 FROM skills
+                 WHERE user_id = ?
+                 AND LOWER(skill_type) = 'teach'),
+
+                (SELECT COUNT(*)
+                 FROM skills
+                 WHERE user_id = ?
+                 AND LOWER(skill_type) = 'learn'),
+
+                COALESCE(
+                    (SELECT coins
+                     FROM wallet
+                     WHERE user_id = ?),
+                    0
+                )
+            """;
+
+        try (Connection c = Db.get();
+             PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setInt(1, userId);
+            p.setInt(2, userId);
+            p.setInt(3, userId);
+
+            try (ResultSet r = p.executeQuery()) {
+
+                if (r.next()) {
+                    return new int[] {
+                        r.getInt(1),
+                        r.getInt(2),
+                        r.getInt(3)
+                    };
+                }
+            }
+        }
+
+        return new int[] {0, 0, 0};
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\service\AuthService.java
+========================================
+
+package com.skillbridge.service;
+
+import com.skillbridge.dao.UserDao;
+import org.mindrot.jbcrypt.BCrypt;
+
+import java.sql.SQLException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+public class AuthService {
+
+    private final UserDao users = new UserDao();
+
+    // Registration
+    // Returns null on success, otherwise an error message
+    public String register(
+            String name,
+            String email,
+            String mobile,
+            String college,
+            String password
+    ) throws SQLException {
+
+        name = clean(name);
+        email = clean(email).toLowerCase(Locale.ROOT);
+        mobile = clean(mobile);
+        college = clean(college);
+
+        if (name.length() < 2 || name.length() > 100) {
+            return "Enter your full name (2 to 100 characters).";
+        }
+
+        if (email.length() > 150 ||
+                !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
+            return "Enter a valid email address.";
+        }
+
+        if (!mobile.matches("[6-9]\\d{9}")) {
+            return "Enter a valid 10-digit mobile number.";
+        }
+
+        if (college.length() < 2 || college.length() > 150) {
+            return "Enter your college name.";
+        }
+
+        if (password == null ||
+                password.length() < 8 ||
+                password.getBytes(StandardCharsets.UTF_8).length > 72) {
+
+            return "Password must be 8 to 72 characters.";
+        }
+
+        String hashedPassword =
+                BCrypt.hashpw(password, BCrypt.gensalt(10));
+
+        try {
+
+            users.create(
+                name,
+                email,
+                mobile,
+                college,
+                hashedPassword
+            );
+
+        } catch (SQLException e) {
+
+            // PostgreSQL unique constraint violation
+            if ("23505".equals(e.getSQLState())) {
+                return "This email is already registered.";
+            }
+
+            throw e;
+        }
+
+        return null;
+    }
+
+    // Login
+    public UserDao.User login(
+            String email,
+            String password
+    ) throws SQLException {
+
+        if (password == null || password.isEmpty()) {
+            return null;
+        }
+
+        UserDao.User user =
+                users.findByEmail(clean(email));
+
+        if (user == null || user.hash() == null) {
+            return null;
+        }
+
+        // Support hashes created with Node bcrypt ($2b$)
+        String hash = user.hash().replaceFirst(
+            "^\\$2b\\$",
+            "\\$2a\\$"
+        );
+
+        if (BCrypt.checkpw(password, hash)) {
+            return user;
+        }
+
+        return null;
+    }
+
+    private static String clean(String value) {
+        return value == null ? "" : value.trim();
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\service\EmailService.java
+========================================
+
+package com.skillbridge.service;
+
+import jakarta.mail.*;
+import jakarta.mail.internet.*;
+import java.util.Properties;
+
+public class EmailService {
+
+    public void sendOtp(String recipient, String otp)
+            throws MessagingException {
+
+        String username = System.getenv("SKILLBRIDGE_MAIL_USERNAME");
+        String password = System.getenv("SKILLBRIDGE_MAIL_PASSWORD");
+
+        if (username == null || password == null ||
+                username.isBlank() || password.isBlank()) {
+            throw new MessagingException(
+                "Email service configuration is missing."
+            );
+        }
+
+        Properties props = new Properties();
+        props.put("mail.smtp.auth", "true");
+        props.put("mail.smtp.starttls.enable", "true");
+        props.put("mail.smtp.host", "smtp.gmail.com");
+        props.put("mail.smtp.port", "587");
+        props.put("mail.smtp.ssl.protocols", "TLSv1.2");
+        props.put("mail.smtp.connectiontimeout", "10000");
+        props.put("mail.smtp.timeout", "10000");
+        props.put("mail.smtp.writetimeout", "10000");
+
+        Session mailSession = Session.getInstance(
+            props,
+            new Authenticator() {
+                @Override
+                protected PasswordAuthentication
+                getPasswordAuthentication() {
+                    return new PasswordAuthentication(
+                        username, password
+                    );
+                }
+            }
+        );
+
+        Message message = new MimeMessage(mailSession);
+
+        message.setFrom(new InternetAddress(username));
+
+        message.setRecipients(
+            Message.RecipientType.TO,
+            InternetAddress.parse(recipient)
+        );
+
+       message.setSubject(
+    "SkillBridge - Password Reset OTP"
+);
+
+        String html =
+            "<div style='font-family:Arial,sans-serif;padding:25px;" +
+            "background:#f5f7fb;border-radius:14px'>" +
+            "<h2 style='color:#087e78'>SkillBridge</h2>" +
+            "<h3>Password Reset Verification</h3>" +
+            "<p>Your verification code is:</p>" +
+            "<h1 style='letter-spacing:8px;color:#087e78'>" +
+            otp + "</h1>" +
+            "<p>This OTP expires in 5 minutes.</p>" +
+            "<p>If you did not request this, ignore this email.</p>" +
+            "<p>Connect Skills. Exchange Knowledge. Grow Together.</p>" +
+            "</div>";
+
+        message.setContent(html, "text/html; charset=UTF-8");
+
+        Transport.send(message);
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\service\PasswordResetService.java
+========================================
+
+package com.skillbridge.service;
+
+import com.skillbridge.util.Db;
+import org.mindrot.jbcrypt.BCrypt;
+
+import java.security.SecureRandom;
+import java.nio.charset.StandardCharsets;
+import java.sql.*;
+
+public class PasswordResetService {
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private final EmailService emailService = new EmailService();
+
+    public void requestOtp(String email) throws Exception {
+
+        int userId;
+        String recipient;
+
+        try (Connection c = Db.get();
+             PreparedStatement p = c.prepareStatement(
+                 "SELECT id, email FROM users WHERE LOWER(email)=LOWER(?)"
+             )) {
+
+            p.setString(1, email.trim());
+
+            try (ResultSet r = p.executeQuery()) {
+                if (!r.next()) return;
+                userId = r.getInt("id");
+                recipient = r.getString("email");
+            }
+        }
+
+        long otpId;
+        String otp = String.format("%06d", RANDOM.nextInt(1000000));
+        String hash = BCrypt.hashpw(otp, BCrypt.gensalt(10));
+
+        try (Connection c = Db.get()) {
+
+            try (PreparedStatement p = c.prepareStatement("""
+                SELECT COUNT(*)
+                FROM password_reset_otps
+                WHERE user_id = ?
+                AND created_at > CURRENT_TIMESTAMP - INTERVAL '60 seconds'
+                AND consumed_at IS NULL
+                """)) {
+
+                p.setInt(1, userId);
+
+                try (ResultSet r = p.executeQuery()) {
+                    if (r.next() && r.getInt(1) > 0) return;
+                }
+            }
+
+            String sql = """
+                INSERT INTO password_reset_otps
+                (user_id, channel, otp_hash, expires_at)
+                VALUES (?, 'email', ?, CURRENT_TIMESTAMP + INTERVAL '5 minutes')
+                RETURNING id
+                """;
+
+            try (PreparedStatement p = c.prepareStatement(sql)) {
+                p.setInt(1, userId);
+                p.setString(2, hash);
+
+                try (ResultSet r = p.executeQuery()) {
+                    r.next();
+                    otpId = r.getLong(1);
+                }
+            }
+        }
+
+        try {
+            emailService.sendOtp(recipient, otp);
+        } catch (Exception e) {
+            try (Connection c = Db.get();
+                 PreparedStatement p = c.prepareStatement(
+                     "DELETE FROM password_reset_otps WHERE id = ?"
+                 )) {
+                p.setLong(1, otpId);
+                p.executeUpdate();
+            }
+            throw e;
+        }
+    }
+
+    public int verifyOtp(String email, String otp)
+            throws SQLException {
+
+        try (Connection c = Db.get()) {
+
+            c.setAutoCommit(false);
+
+            try {
+                int userId;
+                long otpId;
+                String storedHash;
+                Timestamp expiry;
+                int attempts;
+
+                String sql = """
+                    SELECT o.id, o.user_id, o.otp_hash,
+                           o.expires_at, o.attempts
+                    FROM password_reset_otps o
+                    JOIN users u ON u.id = o.user_id
+                    WHERE LOWER(u.email) = LOWER(?)
+                    AND o.channel = 'email'
+                    AND o.consumed_at IS NULL
+                    ORDER BY o.created_at DESC
+                    LIMIT 1
+                    FOR UPDATE OF o
+                    """;
+
+                try (PreparedStatement p = c.prepareStatement(sql)) {
+                    p.setString(1, email);
+
+                    try (ResultSet r = p.executeQuery()) {
+                        if (!r.next()) {
+                            c.rollback();
+                            return 0;
+                        }
+
+                        otpId = r.getLong("id");
+                        userId = r.getInt("user_id");
+                        storedHash = r.getString("otp_hash");
+                        expiry = r.getTimestamp("expires_at");
+                        attempts = r.getInt("attempts");
+                    }
+                }
+
+                if (attempts >= 5 ||
+                        expiry.before(new Timestamp(System.currentTimeMillis()))) {
+                    c.rollback();
+                    return 0;
+                }
+
+                if (otp == null ||
+                        !BCrypt.checkpw(otp, storedHash)) {
+
+                    try (PreparedStatement p = c.prepareStatement("""
+                        UPDATE password_reset_otps
+                        SET attempts = attempts + 1
+                        WHERE id = ?
+                        """)) {
+                        p.setLong(1, otpId);
+                        p.executeUpdate();
+                    }
+
+                    c.commit();
+                    return 0;
+                }
+
+                try (PreparedStatement p = c.prepareStatement("""
+                    UPDATE password_reset_otps
+                    SET consumed_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """)) {
+                    p.setLong(1, otpId);
+                    p.executeUpdate();
+                }
+
+                c.commit();
+                return userId;
+
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    public void resetPassword(int userId, String password)
+            throws SQLException {
+
+        if (password == null ||
+                password.length() < 8 ||
+                password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException(
+                "Password must be 8 to 72 characters."
+            );
+        }
+
+        String hash = BCrypt.hashpw(password, BCrypt.gensalt(10));
+
+        try (Connection c = Db.get();
+             PreparedStatement p = c.prepareStatement(
+                 "UPDATE users SET password_hash = ? WHERE id = ?"
+             )) {
+
+            p.setString(1, hash);
+            p.setInt(2, userId);
+            p.executeUpdate();
+        }
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\util\Db.java
+========================================
+
+package com.skillbridge.util;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+
+public final class Db {
+
+    private Db() {}
+
+    public static Connection get() throws SQLException {
+
+        try {
+            Class.forName("org.postgresql.Driver");
+        } catch (ClassNotFoundException e) {
+            throw new SQLException(
+                "PostgreSQL JDBC Driver not found.", e
+            );
+        }
+
+        String url = env(
+            "DB_URL",
+            "jdbc:postgresql://localhost:5432/skillbridge"
+        );
+
+        String user = env("DB_USER", "postgres");
+        String password = System.getenv("DB_PASSWORD");
+
+        if (password == null || password.isBlank()) {
+            throw new SQLException(
+                "DB_PASSWORD environment variable is not configured."
+            );
+        }
+
+        return DriverManager.getConnection(url, user, password);
+    }
+
+    private static String env(String key, String fallback) {
+        String value = System.getenv(key);
+        return value == null || value.isBlank()
+            ? fallback
+            : value;
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\web\AuthServlet.java
+========================================
+
+package com.skillbridge.web;
+
+import com.skillbridge.dao.UserDao;
+import com.skillbridge.service.AuthService;
+import com.skillbridge.util.Db;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+
+import java.io.IOException;
+import java.sql.*;
+
+@WebServlet({
+    "/login",
+    "/register",
+    "/logout",
+    "/app/dashboard"
+})
+public class AuthServlet extends HttpServlet {
+
+    private final AuthService auth = new AuthService();
+
+    @Override
+    protected void doGet(
+            HttpServletRequest q,
+            HttpServletResponse s
+    ) throws ServletException, IOException {
+
+        String path = q.getServletPath();
+
+        switch (path) {
+
+            case "/app/dashboard" -> {
+
+                Integer userId = (Integer)
+                    q.getSession().getAttribute("userId");
+
+                if (userId == null) {
+                    s.sendRedirect(q.getContextPath() + "/login");
+                    return;
+                }
+
+                try {
+                    q.setAttribute(
+                        "stats",
+                        getDashboardStats(userId)
+                    );
+
+                    view(q, s, "dashboard");
+
+                } catch (SQLException e) {
+                    throw new ServletException(
+                        "Dashboard loading failed.", e
+                    );
+                }
+            }
+
+            case "/register" -> view(q, s, "register");
+
+            case "/login" -> view(q, s, "login");
+
+            default -> s.sendError(
+                HttpServletResponse.SC_NOT_FOUND
+            );
+        }
+    }
+
+    @Override
+    protected void doPost(
+            HttpServletRequest q,
+            HttpServletResponse s
+    ) throws ServletException, IOException {
+
+        String base = q.getContextPath();
+        String path = q.getServletPath();
+
+        try {
+
+            switch (path) {
+
+                case "/register" -> {
+
+                    String error = auth.register(
+                        q.getParameter("name"),
+                        q.getParameter("email"),
+                        q.getParameter("mobile"),
+                        q.getParameter("college"),
+                        q.getParameter("password")
+                    );
+
+                    if (error == null) {
+                        s.sendRedirect(
+                            base + "/login?registered=1"
+                        );
+                    } else {
+                        q.setAttribute("error", error);
+                        view(q, s, "register");
+                    }
+                }
+
+                case "/login" -> {
+
+                    UserDao.User user = auth.login(
+                        q.getParameter("email"),
+                        q.getParameter("password")
+                    );
+
+                    if (user == null) {
+                        q.setAttribute(
+                            "error",
+                            "Email or password is incorrect."
+                        );
+
+                        view(q, s, "login");
+                        return;
+                    }
+
+                    HttpSession oldSession = q.getSession(false);
+
+                    if (oldSession != null) {
+                        oldSession.invalidate();
+                    }
+
+                    HttpSession session = q.getSession(true);
+
+                    session.setAttribute("userId", user.id());
+                    session.setAttribute("userName", user.name());
+                    session.setAttribute("userRole", user.role());
+
+                    s.sendRedirect(base + "/app/dashboard");
+                }
+
+                case "/logout" -> {
+
+                    HttpSession session = q.getSession(false);
+
+                    if (session != null) {
+                        session.invalidate();
+                    }
+
+                    s.sendRedirect(base + "/login");
+                }
+
+                default -> s.sendError(
+                    HttpServletResponse.SC_NOT_FOUND
+                );
+            }
+
+        } catch (SQLException e) {
+            throw new ServletException(
+                "Authentication database operation failed.", e
+            );
+        }
+    }
+
+    private int[] getDashboardStats(int userId)
+            throws SQLException {
+
+        String sql = """
+            SELECT
+                (SELECT COUNT(*)
+                 FROM skills
+                 WHERE user_id = ?
+                 AND LOWER(skill_type) = 'teach'),
+
+                (SELECT COUNT(*)
+                 FROM skills
+                 WHERE user_id = ?
+                 AND LOWER(skill_type) = 'learn'),
+
+                COALESCE(
+                    (SELECT coins
+                     FROM wallet
+                     WHERE user_id = ?),
+                    0
+                ),
+
+                (SELECT COUNT(*)
+                 FROM sessions x
+                 JOIN skill_requests r
+                   ON r.id = x.request_id
+                 WHERE (r.requester_id = ?
+                     OR r.receiver_id = ?)
+                 AND LOWER(x.status) = 'completed'),
+
+                (SELECT COUNT(*)
+                 FROM sessions x
+                 JOIN skill_requests r
+                   ON r.id = x.request_id
+                 WHERE (r.requester_id = ?
+                     OR r.receiver_id = ?)
+                 AND LOWER(x.status) = 'scheduled'
+                 AND (x.session_date + x.session_time)
+                     >= CURRENT_TIMESTAMP)
+            """;
+
+        try (Connection c = Db.get();
+             PreparedStatement p = c.prepareStatement(sql)) {
+
+            for (int i = 1; i <= 7; i++) {
+                p.setInt(i, userId);
+            }
+
+            try (ResultSet r = p.executeQuery()) {
+
+                if (r.next()) {
+                    return new int[] {
+                        r.getInt(1),
+                        r.getInt(2),
+                        r.getInt(3),
+                        r.getInt(4),
+                        r.getInt(5)
+                    };
+                }
+            }
+        }
+
+        return new int[] {0, 0, 0, 0, 0};
+    }
+
+    private void view(
+            HttpServletRequest q,
+            HttpServletResponse s,
+            String name
+    ) throws ServletException, IOException {
+
+        q.getRequestDispatcher(
+            "/WEB-INF/views/" + name + ".jsp"
+        ).forward(q, s);
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\web\ModuleServlet.java
+========================================
+
+package com.skillbridge.web;
+
+import com.skillbridge.util.Db;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+
+import java.io.IOException;
+import java.sql.*;
+import java.util.*;
+
+@WebServlet("/app/*")
+public class ModuleServlet extends HttpServlet {
+
+    private static final Set<String> MODULES = Set.of(
+        "profile", "skills", "partners", "requests",
+        "sessions", "community", "resources",
+        "notifications", "wallet", "achievements"
+    );
+
+    @Override
+    protected void doGet(HttpServletRequest q, HttpServletResponse s)
+            throws ServletException, IOException {
+
+        String path = q.getPathInfo();
+        String module = path == null ? "/dashboard" : path;
+
+        if (module.equals("/dashboard")) {
+            dashboard(q, s);
+            return;
+        }
+
+        String key = module.substring(1);
+
+        if (!MODULES.contains(key)) {
+            s.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        Integer uid = (Integer) q.getSession().getAttribute("userId");
+
+        if (uid == null) {
+            s.sendRedirect(q.getContextPath() + "/login");
+            return;
+        }
+
+        try (Connection c = Db.get()) {
+
+            q.setAttribute("module", key);
+            q.setAttribute(
+                "rows",
+                load(c, uid, key, q.getParameter("q"))
+            );
+
+            q.getRequestDispatcher(
+                "/WEB-INF/views/module.jsp"
+            ).forward(q, s);
+
+        } catch (SQLException e) {
+            throw new ServletException("Unable to load module: " + key, e);
+        }
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest q, HttpServletResponse s)
+            throws ServletException, IOException {
+
+        String path = q.getPathInfo();
+        String key = path == null ? "" : path.substring(1);
+
+        Integer uid = (Integer) q.getSession().getAttribute("userId");
+
+        if (uid == null) {
+            s.sendRedirect(q.getContextPath() + "/login");
+            return;
+        }
+
+        if (!MODULES.contains(key)) {
+            s.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+
+        try (Connection c = Db.get()) {
+
+            c.setAutoCommit(false);
+
+            try {
+                String action = value(q, "action");
+
+                switch (key) {
+                    case "profile" ->
+                        profile(c, uid, q);
+
+                    case "skills" ->
+                        skill(c, uid, q, action);
+
+                    case "community" ->
+                        post(c, uid, q, action);
+
+                    case "resources" ->
+                        resource(c, uid, q);
+
+                    case "notifications" ->
+                        notification(c, uid, action);
+
+                    case "requests" ->
+                        request(c, uid, q, action);
+
+                    case "sessions" ->
+                        updateSession(c, uid, q, action);
+
+                    default ->
+                        throw new IllegalArgumentException(
+                            "This action is not available."
+                        );
+                }
+
+                c.commit();
+
+                q.getSession().setAttribute(
+                    "flash",
+                    "Changes saved successfully."
+                );
+
+            } catch (Exception e) {
+
+                try {
+                    c.rollback();
+                } catch (SQLException rollbackError) {
+                    e.addSuppressed(rollbackError);
+                }
+
+                q.getSession().setAttribute(
+                    "flashError",
+                    e.getMessage() == null
+                        ? "Unable to save changes."
+                        : e.getMessage()
+                );
+            }
+
+        } catch (SQLException e) {
+            throw new ServletException("Database operation failed.", e);
+        }
+
+        s.sendRedirect(q.getContextPath() + "/app/" + key);
+    }
+
+    // -------------------------------------------------
+    // DASHBOARD
+    // -------------------------------------------------
+
+    private void dashboard(HttpServletRequest q, HttpServletResponse s)
+            throws ServletException, IOException {
+
+        Integer id = (Integer) q.getSession().getAttribute("userId");
+
+        if (id == null) {
+            s.sendRedirect(q.getContextPath() + "/login");
+            return;
+        }
+
+        String sql = """
+            SELECT
+                (SELECT COUNT(*)
+                 FROM skills
+                 WHERE user_id = ?
+                 AND LOWER(skill_type) = 'teach'),
+
+                (SELECT COUNT(*)
+                 FROM skills
+                 WHERE user_id = ?
+                 AND LOWER(skill_type) = 'learn'),
+
+                COALESCE(
+                    (SELECT coins FROM wallet WHERE user_id = ?),
+                    0
+                ),
+
+                (SELECT COUNT(*)
+                 FROM sessions x
+                 JOIN skill_requests r ON r.id = x.request_id
+                 WHERE (r.requester_id = ? OR r.receiver_id = ?)
+                 AND LOWER(x.status) = 'completed'),
+
+                (SELECT COUNT(*)
+                 FROM sessions x
+                 JOIN skill_requests r ON r.id = x.request_id
+                 WHERE (r.requester_id = ? OR r.receiver_id = ?)
+                 AND LOWER(x.status) = 'scheduled'
+                 AND (x.session_date + x.session_time) >= CURRENT_TIMESTAMP)
+            """;
+
+        try (Connection c = Db.get();
+             PreparedStatement p = c.prepareStatement(sql)) {
+
+            for (int i = 1; i <= 7; i++) {
+                p.setInt(i, id);
+            }
+
+            try (ResultSet r = p.executeQuery()) {
+
+                if (r.next()) {
+                    q.setAttribute("stats", new int[] {
+                        r.getInt(1),
+                        r.getInt(2),
+                        r.getInt(3),
+                        r.getInt(4),
+                        r.getInt(5)
+                    });
+                }
+            }
+
+            q.getRequestDispatcher(
+                "/WEB-INF/views/dashboard.jsp"
+            ).forward(q, s);
+
+        } catch (SQLException e) {
+            throw new ServletException("Dashboard loading failed.", e);
+        }
+    }
+
+    // -------------------------------------------------
+    // LOAD MODULE DATA
+    // -------------------------------------------------
+
+    private List<Map<String, Object>> load(
+            Connection c,
+            int id,
+            String module,
+            String search
+    ) throws SQLException {
+
+        String sql = switch (module) {
+
+            case "profile" -> """
+                SELECT
+                    full_name,
+                    email,
+                    mobile,
+                    college,
+                    COALESCE(course, ''),
+                    COALESCE(academic_year, ''),
+                    COALESCE(about, '')
+                FROM users
+                WHERE id = ?
+                """;
+
+            case "skills" -> """
+                SELECT
+                    id,
+                    skill_name,
+                    skill_type,
+                    '' AS level,
+                    COALESCE(description, '')
+                FROM skills
+                WHERE user_id = ?
+                ORDER BY id DESC
+                """;
+
+            case "partners" -> """
+                SELECT
+                    u.id,
+                    u.full_name,
+                    u.college,
+                    COALESCE(u.about, '')
+                FROM users u
+                WHERE u.id <> ?
+                AND (
+                    LOWER(u.full_name) LIKE LOWER(?)
+                    OR LOWER(COALESCE(u.about, '')) LIKE LOWER(?)
+                    OR LOWER(COALESCE(u.college, '')) LIKE LOWER(?)
+                )
+                ORDER BY u.full_name
+                LIMIT 50
+                """;
+
+            case "requests" -> """
+                SELECT
+                    r.id,
+                    u.full_name,
+                    sk.skill_name,
+                    UPPER(r.status),
+                    r.created_at
+                FROM skill_requests r
+                JOIN users u
+                  ON u.id = CASE
+                    WHEN r.requester_id = ? THEN r.receiver_id
+                    ELSE r.requester_id
+                  END
+                LEFT JOIN skills sk
+                  ON sk.id = r.skill_id
+                WHERE r.requester_id = ?
+                   OR r.receiver_id = ?
+                ORDER BY r.created_at DESC
+                """;
+
+            case "sessions" -> """
+                SELECT
+                    x.id,
+                    COALESCE(sk.skill_name, 'Skill Session'),
+                    COALESCE(
+                        x.session_date::text || ' ' || x.session_time::text,
+                        ''
+                    ),
+                    x.duration_minutes,
+                    UPPER(x.status),
+                    COALESCE(x.meeting_link, '')
+                FROM sessions x
+                JOIN skill_requests r ON r.id = x.request_id
+                LEFT JOIN skills sk ON sk.id = r.skill_id
+                WHERE r.requester_id = ?
+                   OR r.receiver_id = ?
+                ORDER BY x.session_date DESC NULLS LAST
+                """;
+
+            case "community" -> """
+                SELECT
+                    p.id,
+                    COALESCE(u.full_name, 'Student'),
+                    p.category,
+                    p.content,
+                    p.created_at,
+                    (
+                        SELECT COUNT(*)
+                        FROM community_post_likes l
+                        WHERE l.post_id = p.id
+                    )
+                FROM community_posts p
+                LEFT JOIN users u ON u.id = p.user_id
+                ORDER BY p.created_at DESC
+                LIMIT 100
+                """;
+
+            case "resources" -> """
+                SELECT
+                    id,
+                    title,
+                    COALESCE(resource_url, ''),
+                    COALESCE(category, 'Other')
+                FROM resources
+                ORDER BY created_at DESC
+                LIMIT 100
+                """;
+
+            case "notifications" -> """
+                SELECT
+                    id,
+                    message,
+                    COALESCE(action_url, ''),
+                    is_read,
+                    created_at
+                FROM notifications
+                WHERE user_id = ?
+                ORDER BY created_at DESC
+                LIMIT 100
+                """;
+
+            case "wallet" -> """
+                SELECT COALESCE(coins, 0)
+                FROM wallet
+                WHERE user_id = ?
+                """;
+
+            case "achievements" -> """
+                SELECT
+                    certificate_code,
+                    skill_name,
+                    completion_date
+                FROM certificates
+                WHERE user_id = ?
+                ORDER BY issued_at DESC
+                """;
+
+            default -> throw new IllegalArgumentException(
+                "Unknown module: " + module
+            );
+        };
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+
+            if (module.equals("partners")) {
+
+                String term = "%" + (search == null ? "" : search.trim()) + "%";
+
+                p.setInt(1, id);
+                p.setString(2, term);
+                p.setString(3, term);
+                p.setString(4, term);
+
+            } else if (module.equals("requests")) {
+
+                p.setInt(1, id);
+                p.setInt(2, id);
+                p.setInt(3, id);
+
+            } else if (module.equals("sessions")) {
+
+                p.setInt(1, id);
+                p.setInt(2, id);
+
+            } else if (!module.equals("community")
+                    && !module.equals("resources")) {
+
+                p.setInt(1, id);
+            }
+
+            try (ResultSet r = p.executeQuery()) {
+
+                ResultSetMetaData metadata = r.getMetaData();
+                int count = metadata.getColumnCount();
+
+                while (r.next()) {
+
+                    Map<String, Object> row = new LinkedHashMap<>();
+
+                    for (int i = 1; i <= count; i++) {
+                        row.put("c" + i, r.getObject(i));
+                    }
+
+                    rows.add(row);
+                }
+            }
+        }
+
+        return rows;
+    }
+
+    // -------------------------------------------------
+    // PROFILE
+    // -------------------------------------------------
+
+    private void profile(
+            Connection c,
+            int id,
+            HttpServletRequest q
+    ) throws SQLException {
+
+        String sql = """
+            UPDATE users
+            SET
+                full_name = ?,
+                mobile = ?,
+                college = ?,
+                course = ?,
+                academic_year = ?,
+                about = ?
+            WHERE id = ?
+            """;
+
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setString(1, need(q, "name"));
+            p.setString(2, need(q, "mobile"));
+            p.setString(3, need(q, "college"));
+            p.setString(4, value(q, "course"));
+            p.setString(5, value(q, "year"));
+            p.setString(6, value(q, "about"));
+            p.setInt(7, id);
+
+            if (p.executeUpdate() == 0) {
+                throw new IllegalArgumentException(
+                    "Profile not found."
+                );
+            }
+        }
+
+        q.getSession().setAttribute(
+            "userName",
+            need(q, "name")
+        );
+    }
+
+    // -------------------------------------------------
+    // SKILLS
+    // -------------------------------------------------
+
+    private void skill(
+            Connection c,
+            int id,
+            HttpServletRequest q,
+            String action
+    ) throws SQLException {
+
+        if (action.equalsIgnoreCase("delete")) {
+
+            String sql = """
+                DELETE FROM skills
+                WHERE id = ? AND user_id = ?
+                """;
+
+            try (PreparedStatement p = c.prepareStatement(sql)) {
+
+                p.setInt(1, Integer.parseInt(need(q, "id")));
+                p.setInt(2, id);
+
+                if (p.executeUpdate() == 0) {
+                    throw new IllegalArgumentException(
+                        "Skill not found or you cannot delete it."
+                    );
+                }
+            }
+
+            return;
+        }
+
+        String type = need(q, "type").toLowerCase(Locale.ROOT);
+
+        if (!Set.of("teach", "learn").contains(type)) {
+            throw new IllegalArgumentException(
+                "Choose Teach or Learn."
+            );
+        }
+
+        String sql = """
+            INSERT INTO skills
+                (user_id, skill_name, skill_type, description)
+            VALUES (?, ?, ?, ?)
+            """;
+
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setInt(1, id);
+            p.setString(2, need(q, "name"));
+            p.setString(3, type);
+            p.setString(4, value(q, "description"));
+
+            p.executeUpdate();
+        }
+    }
+
+    // -------------------------------------------------
+    // COMMUNITY
+    // -------------------------------------------------
+
+    private void post(
+            Connection c,
+            int id,
+            HttpServletRequest q,
+            String action
+    ) throws SQLException {
+
+        if (action.equalsIgnoreCase("delete")) {
+
+            String sql = """
+                DELETE FROM community_posts
+                WHERE id = ? AND user_id = ?
+                """;
+
+            try (PreparedStatement p = c.prepareStatement(sql)) {
+
+                p.setInt(1, Integer.parseInt(need(q, "id")));
+                p.setInt(2, id);
+
+                if (p.executeUpdate() == 0) {
+                    throw new IllegalArgumentException(
+                        "Post not found or you cannot delete it."
+                    );
+                }
+            }
+
+            return;
+        }
+
+        String category = value(q, "category");
+
+        if (category.isBlank()) {
+            category = "Discussion";
+        }
+
+        String sql = """
+            INSERT INTO community_posts
+                (user_id, category, content)
+            VALUES (?, ?, ?)
+            """;
+
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setInt(1, id);
+            p.setString(2, category);
+            p.setString(3, need(q, "content"));
+
+            p.executeUpdate();
+        }
+    }
+
+    // -------------------------------------------------
+    // RESOURCES
+    // -------------------------------------------------
+
+    private void resource(
+            Connection c,
+            int id,
+            HttpServletRequest q
+    ) throws SQLException {
+
+        String url = need(q, "url");
+
+        if (!url.matches("https?://[^\\s]+")) {
+            throw new IllegalArgumentException(
+                "Enter a valid HTTP or HTTPS resource URL."
+            );
+        }
+
+        String sql = """
+            INSERT INTO resources
+                (user_id, title, resource_url, category)
+            VALUES (?, ?, ?, ?)
+            """;
+
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setInt(1, id);
+            p.setString(2, need(q, "title"));
+            p.setString(3, url);
+
+            String category = value(q, "category");
+
+            p.setString(
+                4,
+                category.isBlank() ? "Other" : category
+            );
+
+            p.executeUpdate();
+        }
+    }
+
+    // -------------------------------------------------
+    // NOTIFICATIONS
+    // -------------------------------------------------
+
+    private void notification(
+            Connection c,
+            int id,
+            String action
+    ) throws SQLException {
+
+        String sql;
+
+        if (action.equalsIgnoreCase("all")) {
+
+            sql = """
+                UPDATE notifications
+                SET is_read = TRUE, read_at = CURRENT_TIMESTAMP
+                WHERE user_id = ?
+                """;
+
+            try (PreparedStatement p = c.prepareStatement(sql)) {
+                p.setInt(1, id);
+                p.executeUpdate();
+            }
+
+        } else {
+
+            sql = """
+                UPDATE notifications
+                SET is_read = TRUE, read_at = CURRENT_TIMESTAMP
+                WHERE user_id = ? AND id = ?
+                """;
+
+            try (PreparedStatement p = c.prepareStatement(sql)) {
+
+                p.setInt(1, id);
+                p.setInt(2, Integer.parseInt(action));
+                p.executeUpdate();
+            }
+        }
+    }
+
+    // -------------------------------------------------
+    // REQUESTS
+    // -------------------------------------------------
+
+    private void request(
+            Connection c,
+            int id,
+            HttpServletRequest q,
+            String action
+    ) throws SQLException {
+
+        String status;
+
+        if (action.equalsIgnoreCase("ACCEPTED")) {
+            status = "accepted";
+        } else if (action.equalsIgnoreCase("REJECTED")) {
+            // Database supports cancelled, not rejected
+            status = "cancelled";
+        } else {
+            throw new IllegalArgumentException(
+                "Invalid request action."
+            );
+        }
+
+        String sql = """
+            UPDATE skill_requests
+            SET status = ?
+            WHERE id = ?
+              AND receiver_id = ?
+              AND LOWER(status) = 'pending'
+            """;
+
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setString(1, status);
+            p.setInt(2, Integer.parseInt(need(q, "id")));
+            p.setInt(3, id);
+
+            if (p.executeUpdate() == 0) {
+                throw new IllegalArgumentException(
+                    "Request is no longer pending or does not belong to you."
+                );
+            }
+        }
+    }
+
+    // -------------------------------------------------
+    // SESSIONS
+    // -------------------------------------------------
+
+    private void updateSession(
+            Connection c,
+            int id,
+            HttpServletRequest q,
+            String action
+    ) throws SQLException {
+
+        int sessionId = Integer.parseInt(need(q, "id"));
+
+        if (action.equalsIgnoreCase("cancel")) {
+
+            String sql = """
+                UPDATE sessions
+                SET status = 'cancelled',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                  AND LOWER(status) = 'scheduled'
+                  AND request_id IN (
+                      SELECT id
+                      FROM skill_requests
+                      WHERE requester_id = ?
+                         OR receiver_id = ?
+                  )
+                """;
+
+            try (PreparedStatement p = c.prepareStatement(sql)) {
+
+                p.setInt(1, sessionId);
+                p.setInt(2, id);
+                p.setInt(3, id);
+
+                if (p.executeUpdate() == 0) {
+                    throw new IllegalArgumentException(
+                        "Session cannot be cancelled."
+                    );
+                }
+            }
+
+            return;
+        }
+
+        String link = value(q, "meetingLink");
+
+        if (!link.isBlank()
+                && !link.matches(
+                    "https://meet\\.google\\.com/[a-zA-Z0-9-]+/?"
+                )) {
+
+            throw new IllegalArgumentException(
+                "Enter a valid Google Meet URL."
+            );
+        }
+
+        String sql = """
+            UPDATE sessions
+            SET meeting_link = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+              AND request_id IN (
+                  SELECT id
+                  FROM skill_requests
+                  WHERE receiver_id = ?
+              )
+            """;
+
+        try (PreparedStatement p = c.prepareStatement(sql)) {
+
+            p.setString(1, link.isBlank() ? null : link);
+            p.setInt(2, sessionId);
+            p.setInt(3, id);
+
+            if (p.executeUpdate() == 0) {
+                throw new IllegalArgumentException(
+                    "Session not found or you cannot update its meeting link."
+                );
+            }
+        }
+    }
+
+    // -------------------------------------------------
+    // HELPERS
+    // -------------------------------------------------
+
+    private static String value(
+            HttpServletRequest q,
+            String key
+    ) {
+
+        String result = q.getParameter(key);
+
+        return result == null ? "" : result.trim();
+    }
+
+    private static String need(
+            HttpServletRequest q,
+            String key
+    ) {
+
+        String result = value(q, key);
+
+        if (result.isBlank()) {
+            throw new IllegalArgumentException(
+                "Please complete all required fields."
+            );
+        }
+
+        return result;
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\web\PasswordResetServlet.java
+========================================
+
+package com.skillbridge.web;
+
+import com.skillbridge.service.PasswordResetService;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+
+import java.io.IOException;
+
+@WebServlet({
+    "/forgot-password",
+    "/verify-otp",
+    "/reset-password"
+})
+public class PasswordResetServlet extends HttpServlet {
+
+    private final PasswordResetService service =
+        new PasswordResetService();
+
+    @Override
+    protected void doGet(HttpServletRequest q,
+                         HttpServletResponse s)
+            throws ServletException, IOException {
+
+        String path = q.getServletPath();
+
+        if ("/forgot-password".equals(path)) {
+            view(q, s, "forgot-password");
+            return;
+        }
+
+        if ("/verify-otp".equals(path)) {
+            if (q.getSession().getAttribute("otpEmail") == null) {
+                s.sendRedirect(q.getContextPath() + "/forgot-password");
+                return;
+            }
+            view(q, s, "verify-otp");
+            return;
+        }
+
+        if ("/reset-password".equals(path)) {
+            if (q.getSession().getAttribute("resetUserId") == null) {
+                s.sendRedirect(q.getContextPath() + "/forgot-password");
+                return;
+            }
+            view(q, s, "reset-password");
+        }
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest q,
+                          HttpServletResponse s)
+            throws ServletException, IOException {
+
+        String base = q.getContextPath();
+        String path = q.getServletPath();
+        HttpSession session = q.getSession();
+
+        try {
+
+            if ("/forgot-password".equals(path)) {
+
+                String email = q.getParameter("email");
+
+                if (email == null || email.isBlank() ||
+                        email.length() > 150) {
+                    q.setAttribute("error", "Enter a valid email address.");
+                    view(q, s, "forgot-password");
+                    return;
+                }
+
+                service.requestOtp(email.trim());
+
+                session.setAttribute("otpEmail", email.trim());
+
+                s.sendRedirect(base + "/verify-otp");
+                return;
+            }
+
+            if ("/verify-otp".equals(path)) {
+
+                String email = (String) session.getAttribute("otpEmail");
+                String otp = q.getParameter("otp");
+
+                if (email == null) {
+                    s.sendRedirect(base + "/forgot-password");
+                    return;
+                }
+
+                int userId = service.verifyOtp(email, otp);
+
+                if (userId == 0) {
+                    q.setAttribute(
+                        "error",
+                        "Invalid or expired OTP. Please try again."
+                    );
+                    view(q, s, "verify-otp");
+                    return;
+                }
+
+                session.removeAttribute("otpEmail");
+                session.setAttribute("resetUserId", userId);
+
+                s.sendRedirect(base + "/reset-password");
+                return;
+            }
+
+            if ("/reset-password".equals(path)) {
+
+                Integer userId =
+                    (Integer) session.getAttribute("resetUserId");
+
+                if (userId == null) {
+                    s.sendRedirect(base + "/forgot-password");
+                    return;
+                }
+
+                String password = q.getParameter("password");
+                String confirm = q.getParameter("confirmPassword");
+
+                if (password == null || !password.equals(confirm)) {
+                    q.setAttribute("error", "Passwords do not match.");
+                    view(q, s, "reset-password");
+                    return;
+                }
+
+                service.resetPassword(userId, password);
+
+                session.removeAttribute("resetUserId");
+
+                s.sendRedirect(base + "/login?reset=1");
+            }
+
+        } catch (IllegalArgumentException e) {
+
+            q.setAttribute("error", e.getMessage());
+            view(q, s, "reset-password");
+
+        } catch (Exception e) {
+
+            getServletContext().log("Password reset failed.", e);
+
+            q.setAttribute(
+                "error",
+                "Email delivery or password reset failed. Please try again."
+            );
+
+            view(q, s,
+                "/forgot-password".equals(path)
+                    ? "forgot-password"
+                    : "/verify-otp".equals(path)
+                        ? "verify-otp"
+                        : "reset-password"
+            );
+        }
+    }
+
+    private void view(HttpServletRequest q,
+                      HttpServletResponse s,
+                      String name)
+            throws ServletException, IOException {
+
+        q.getRequestDispatcher(
+            "/WEB-INF/views/" + name + ".jsp"
+        ).forward(q, s);
+    }
+}
+
+========================================
+FILE: src\main\java\com\skillbridge\web\SecurityFilter.java
+========================================
+package com.skillbridge.web;
+import jakarta.servlet.*; import jakarta.servlet.annotation.WebFilter; import jakarta.servlet.http.*;
+import java.io.IOException; import java.util.UUID;
+@WebFilter("/*")
+public class SecurityFilter extends HttpFilter {
+  @Override protected void doFilter(HttpServletRequest q,HttpServletResponse s,FilterChain chain) throws IOException,ServletException {
+    q.setCharacterEncoding("UTF-8");
+    s.setHeader("X-Content-Type-Options","nosniff");
+    s.setHeader("Referrer-Policy","strict-origin-when-cross-origin");
+    s.setHeader("X-Frame-Options","DENY");
+    HttpSession session=q.getSession();
+    if(session.getAttribute("csrf")==null) session.setAttribute("csrf",UUID.randomUUID().toString());
+    if("POST".equals(q.getMethod()) && !session.getAttribute("csrf").equals(q.getParameter("csrf"))) { s.sendError(403); return; }
+    if(q.getServletPath().startsWith("/app/")) {
+      if(session.getAttribute("userId")==null) { s.sendRedirect(q.getContextPath()+"/login"); return; }
+      s.setHeader("Cache-Control","no-store");
+    }
+    chain.doFilter(q,s);
+  }
+}
+
+========================================
+FILE: src\main\webapp\index.jsp
+========================================
+<% response.sendRedirect(request.getContextPath()+"/login"); %>
+
+========================================
+FILE: src\main\webapp\css\app.css
+========================================
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap');
+:root{--ink:#14213d;--muted:#6b7890;--teal:#087e78;--teal-dark:#075e5a;--line:#e6ebf1;--surface:#fff;--bg:#f5f7fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:'DM Sans',sans-serif}.navbar{background:#fff;border-bottom:1px solid var(--line);min-height:68px}.brand{font-family:Manrope,sans-serif;color:var(--teal)!important;font-size:1.45rem;font-weight:800}.brand-dot{color:#f0a44b}.auth{max-width:27rem;margin:6vh auto;border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 55px #1b31500d}.btn-primary{--bs-btn-bg:var(--teal);--bs-btn-border-color:var(--teal);--bs-btn-hover-bg:var(--teal-dark);--bs-btn-hover-border-color:var(--teal-dark);font-weight:600}.form-control,.form-select{border-color:#dce3ec;border-radius:10px;padding:.68rem .8rem}.form-control:focus,.form-select:focus{border-color:#53aaa4;box-shadow:0 0 0 .2rem #087e7818}.sidebar{background:#fff;min-height:calc(100vh - 68px);border-right:1px solid var(--line)}.sidebar a{display:block;text-decoration:none;color:#5b6880;padding:11px 13px;border-radius:10px;margin:3px 0;font-weight:600;font-size:.94rem}.sidebar a:hover,.sidebar a.active{background:#eaf6f4;color:var(--teal)}.eyebrow{font-size:.69rem;letter-spacing:.16em;font-weight:800;color:#8290a5}.hero-panel{background:linear-gradient(115deg,#103b4b,#087e78 72%,#29a59a);color:#fff;border-radius:22px;padding:36px 40px;position:relative;overflow:hidden}.hero-panel:after{content:'';position:absolute;width:260px;height:260px;border:1px solid #ffffff26;border-radius:50%;right:7%;top:-115px;box-shadow:0 0 0 28px #ffffff0b,0 0 0 58px #ffffff08}.hero-panel h1{font:800 clamp(2rem,4vw,3rem) Manrope,sans-serif;margin:12px 0}.hero-panel h1 span{color:#b9f1df}.hero-panel p{color:#d6f1e9;max-width:600px}.hero-panel .btn{position:relative;z-index:1;color:var(--teal-dark);font-weight:700}.stat-card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 25px #1b315008}.stat-card{padding:20px;height:100%}.stat-label{color:var(--muted);font-size:.84rem;font-weight:600}.stat-value{font:800 2.1rem Manrope,sans-serif;margin:7px 0;color:var(--ink)}.stat-note{font-size:.78rem;color:#8793a5}.quick-links a,.resource-row{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink)}.quick-links a:last-child,.resource-row:last-child{border:0}.quick-links a span{color:var(--teal);font-size:1.2rem}.resource-row a{color:var(--teal);font-weight:700;text-decoration:none}.badge{font-weight:600}@media(max-width:991px){.sidebar{min-height:auto;display:flex;gap:4px;overflow-x:auto;white-space:nowrap;border-right:0;border-bottom:1px solid var(--line)}.sidebar .eyebrow{display:none}.sidebar a{display:inline-block}.hero-panel{padding:27px 23px}}
+
+========================================
+FILE: src\main\webapp\WEB-INF\web.xml
+========================================
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0">
+<session-config><session-timeout>60</session-timeout><cookie-config><http-only>true</http-only></cookie-config><tracking-mode>COOKIE</tracking-mode></session-config>
+<welcome-file-list><welcome-file>index.jsp</welcome-file></welcome-file-list>
+<error-page><error-code>500</error-code><location>/error.html</location></error-page>
+</web-app>
+
+========================================
+FILE: src\main\webapp\WEB-INF\views\dashboard.jsp
+========================================
+<%@ page contentType="text/html;charset=UTF-8" %><%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkillBridge | Dashboard</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet"></head><body>
+<nav class="navbar px-4"><a class="navbar-brand brand" href="${pageContext.request.contextPath}/app/dashboard">SkillBridge<span class="brand-dot">.</span></a><div class="ms-auto d-flex align-items-center gap-3"><span class="text-muted">Welcome, <c:out value="${sessionScope.userName}"/></span><form method="post" action="${pageContext.request.contextPath}/logout"><input type="hidden" name="csrf" value="${sessionScope.csrf}"><button class="btn btn-outline-secondary btn-sm">Log out</button></form></div></nav>
+<div class="container-fluid"><div class="row"><aside class="col-lg-2 sidebar p-3"><div class="eyebrow mb-3">WORKSPACE</div><a class="active" href="dashboard">Overview</a><a href="profile">My profile</a><a href="skills">My skills</a><a href="partners">Find partners</a><a href="requests">Learning requests</a><a href="sessions">Sessions</a><a href="community">Community</a><a href="resources">Resources</a><a href="notifications">Notifications</a><a href="wallet">Wallet</a><a href="achievements">Achievements</a></aside>
+<main class="col-lg-10 p-4 p-xl-5"><div class="hero-panel mb-4"><div class="eyebrow">YOUR LEARNING JOURNEY</div><h1>Grow skills. <span>Share knowledge.</span></h1><p>Connect with people, exchange expertise and build something meaningful.</p><a href="skills" class="btn btn-light">Manage my skills →</a></div>
+<div class="row g-3 mb-4"><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Skills teaching</div><div class="stat-value">${stats[0]}</div><div class="stat-note">Ready to share</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Skills learning</div><div class="stat-value">${stats[1]}</div><div class="stat-note">Your learning goals</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Skill Coins</div><div class="stat-value">${stats[2]}</div><div class="stat-note">Wallet balance</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Sessions done</div><div class="stat-value">${stats[3]}</div><div class="stat-note">Completed sessions</div></div></div><div class="col-sm-6 col-xl"><div class="stat-card"><div class="stat-label">Upcoming</div><div class="stat-value">${stats[4]}</div><div class="stat-note">Scheduled sessions</div></div></div></div>
+<div class="row g-3"><div class="col-lg-7"><div class="panel p-4 h-100"><div class="d-flex justify-content-between"><h2 class="h5">Your SkillBridge space</h2><span class="badge text-bg-success">Live data</span></div><p class="text-muted">Build your profile and add the skills you can teach or want to learn. Your skills become the foundation for finding suitable learning partners.</p><div class="d-flex flex-wrap gap-2"><a class="btn btn-primary" href="skills">Add a skill</a><a class="btn btn-outline-primary" href="partners">Explore partners</a><a class="btn btn-outline-secondary" href="profile">Complete profile</a></div></div></div><div class="col-lg-5"><div class="panel p-4 h-100"><h2 class="h5">Quick access</h2><div class="quick-links"><a href="sessions">Manage learning sessions <span>→</span></a><a href="community">Visit community <span>→</span></a><a href="resources">Browse resources <span>→</span></a><a href="notifications">View notifications <span>→</span></a></div></div></div></div>
+</main></div></div></body></html>
+
+========================================
+FILE: src\main\webapp\WEB-INF\views\forgot-password.jsp
+========================================
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forgot Password | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+<main class="auth card p-4">
+<h1 class="brand h3">SkillBridge</h1>
+<p class="eyebrow mt-3">ACCOUNT RECOVERY</p>
+<h2 class="h4 fw-bold">Forgot your password?</h2>
+<p class="text-secondary">Enter your registered email address. We'll send you a verification code.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger"><c:out value="${error}"/></div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/forgot-password">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="email">Registered email</label>
+<input class="form-control mb-3" type="email" id="email" name="email" maxlength="150" required>
+<button class="btn btn-primary w-100">Send verification code</button>
+</form>
+
+<a class="mt-3 text-center" href="${pageContext.request.contextPath}/login">Back to Login</a>
+<p class="text-secondary small text-center mt-4 mb-0">Connect Skills. Exchange Knowledge. Grow Together.</p>
+</main>
+</body>
+</html>
+
+========================================
+FILE: src\main\webapp\WEB-INF\views\login.jsp
+========================================
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SkillBridge | Login</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+
+<main class="auth card p-4">
+<h1 class="brand h3">SkillBridge</h1>
+<p class="text-secondary">Connect Skills. Exchange Knowledge. Grow Together.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger" role="alert"><c:out value="${error}"/></div>
+</c:if>
+
+<c:if test="${param.registered == 1}">
+<div class="alert alert-success">Account created. Log in to continue.</div>
+</c:if>
+
+<c:if test="${param.reset == 1}">
+<div class="alert alert-success">Password updated successfully. Please log in.</div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/login">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+<label class="form-label" for="email">Email</label>
+<input class="form-control mb-3" id="email" name="email" type="email" maxlength="150" required>
+
+<label class="form-label" for="password">Password</label>
+<input class="form-control mb-2" id="password" name="password" type="password" required>
+
+<div class="text-end mb-3">
+<a href="${pageContext.request.contextPath}/forgot-password" class="small fw-semibold">Forgot Password?</a>
+</div>
+
+<button class="btn btn-primary w-100">Log in</button>
+</form>
+
+<a class="mt-3 text-center" href="${pageContext.request.contextPath}/register">Create an account</a>
+</main>
+
+</body>
+</html>
+
+========================================
+FILE: src\main\webapp\WEB-INF\views\module.jsp
+========================================
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${module} | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+
+<body>
+
+<nav class="navbar navbar-expand-lg px-3">
+    <a class="navbar-brand brand"
+       href="${pageContext.request.contextPath}/app/dashboard">
+       SkillBridge
+    </a>
+
+    <div class="ms-auto">
+        <span class="me-3 text-muted">
+            <c:out value="${sessionScope.userName}"/>
+        </span>
+
+        <form class="d-inline" method="post"
+              action="${pageContext.request.contextPath}/logout">
+            <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+            <button class="btn btn-outline-secondary btn-sm">Log out</button>
+        </form>
+    </div>
+</nav>
+
+<div class="container-fluid">
+<div class="row">
+
+<aside class="col-lg-2 sidebar p-3">
+    <a href="${pageContext.request.contextPath}/app/dashboard">Overview</a>
+    <a href="${pageContext.request.contextPath}/app/profile">My profile</a>
+    <a href="${pageContext.request.contextPath}/app/skills">My skills</a>
+    <a href="${pageContext.request.contextPath}/app/partners">Find partners</a>
+    <a href="${pageContext.request.contextPath}/app/requests">Learning requests</a>
+    <a href="${pageContext.request.contextPath}/app/sessions">Sessions</a>
+    <a href="${pageContext.request.contextPath}/app/community">Community</a>
+    <a href="${pageContext.request.contextPath}/app/resources">Resources</a>
+    <a href="${pageContext.request.contextPath}/app/notifications">Notifications</a>
+    <a href="${pageContext.request.contextPath}/app/wallet">Wallet</a>
+    <a href="${pageContext.request.contextPath}/app/achievements">Achievements</a>
+</aside>
+
+<main class="col-lg-10 p-4">
+
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
+    <div>
+        <div class="eyebrow">SKILLBRIDGE WORKSPACE</div>
+        <h1 class="h2 text-capitalize">
+            <c:out value="${module}"/>
+        </h1>
+    </div>
+
+    <a class="btn btn-light"
+       href="${pageContext.request.contextPath}/app/dashboard">
+       Back to Dashboard
+    </a>
+</div>
+
+<c:if test="${not empty sessionScope.flash}">
+    <div class="alert alert-success">
+        <c:out value="${sessionScope.flash}"/>
+    </div>
+    <c:remove var="flash" scope="session"/>
+</c:if>
+
+<c:if test="${not empty sessionScope.flashError}">
+    <div class="alert alert-danger">
+        <c:out value="${sessionScope.flashError}"/>
+    </div>
+    <c:remove var="flashError" scope="session"/>
+</c:if>
+
+<c:choose>
+
+<!-- PROFILE -->
+
+<c:when test="${module eq 'profile'}">
+
+    <form class="panel p-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <div class="row g-3">
+
+            <div class="col-md-6">
+                <label class="form-label">Full name</label>
+                <input class="form-control" name="name"
+                       value="<c:out value='${rows[0].c1}'/>" required>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Email (read only)</label>
+                <input class="form-control"
+                       value="<c:out value='${rows[0].c2}'/>" disabled>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Mobile</label>
+                <input class="form-control" name="mobile"
+                       value="<c:out value='${rows[0].c3}'/>" required>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">College</label>
+                <input class="form-control" name="college"
+                       value="<c:out value='${rows[0].c4}'/>" required>
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Course</label>
+                <input class="form-control" name="course"
+                       value="<c:out value='${rows[0].c5}'/>">
+            </div>
+
+            <div class="col-md-6">
+                <label class="form-label">Academic year</label>
+                <input class="form-control" name="year"
+                       value="<c:out value='${rows[0].c6}'/>">
+            </div>
+
+            <div class="col-12">
+                <label class="form-label">About me</label>
+                <textarea class="form-control" name="about" rows="4"><c:out value="${rows[0].c7}"/></textarea>
+            </div>
+
+        </div>
+
+        <button class="btn btn-primary mt-3">Save profile</button>
+    </form>
+
+</c:when>
+
+<!-- SKILLS -->
+
+<c:when test="${module eq 'skills'}">
+
+    <form class="panel p-3 mb-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <h2 class="h5">Add a skill</h2>
+
+        <div class="row g-2">
+
+            <div class="col-md-4">
+                <input class="form-control" name="name"
+                       placeholder="Skill name" required>
+            </div>
+
+            <div class="col-md-3">
+                <select class="form-select" name="type">
+                    <option value="teach">I can teach</option>
+                    <option value="learn">I want to learn</option>
+                </select>
+            </div>
+
+            <div class="col-md-5">
+                <input class="form-control" name="description"
+                       placeholder="Short description">
+            </div>
+
+        </div>
+
+        <button class="btn btn-primary mt-3">Save skill</button>
+    </form>
+
+    <div class="row g-3">
+
+        <c:forEach items="${rows}" var="r">
+
+            <div class="col-md-4">
+                <div class="panel p-3 h-100">
+
+                    <h3 class="h5">
+                        <c:out value="${r.c2}"/>
+                    </h3>
+
+                    <span class="badge text-bg-info">
+                        <c:out value="${r.c3}"/>
+                    </span>
+
+                    <p class="text-muted mt-2">
+                        <c:out value="${r.c5}"/>
+                    </p>
+
+                    <form method="post">
+                        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                        <input type="hidden" name="action" value="delete">
+                        <input type="hidden" name="id" value="${r.c1}">
+
+                        <button class="btn btn-sm btn-outline-danger">
+                            Remove
+                        </button>
+                    </form>
+
+                </div>
+            </div>
+
+        </c:forEach>
+
+        <c:if test="${empty rows}">
+            <div class="col-12">
+                <div class="panel p-4 text-center">
+                    No skills added yet.
+                </div>
+            </div>
+        </c:if>
+
+    </div>
+
+</c:when>
+
+<!-- COMMUNITY -->
+
+<c:when test="${module eq 'community'}">
+
+    <form class="panel p-3 mb-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <label class="form-label">Share with the community</label>
+
+        <input class="form-control mb-2"
+               name="category" placeholder="Category">
+
+        <textarea class="form-control" name="content"
+                  rows="3" maxlength="2000" required
+                  placeholder="Ask a question, share a tip or celebrate progress..."></textarea>
+
+        <button class="btn btn-primary mt-2">Publish post</button>
+    </form>
+
+    <c:forEach items="${rows}" var="r">
+
+        <article class="panel p-3 mb-3">
+
+            <div class="fw-semibold">
+                <c:out value="${r.c2}"/>
+                <span class="badge text-bg-light">
+                    <c:out value="${r.c3}"/>
+                </span>
+            </div>
+
+            <p class="mt-2 mb-2">
+                <c:out value="${r.c4}"/>
+            </p>
+
+            <small class="text-muted">
+                <c:out value="${r.c5}"/> ·
+                <c:out value="${r.c6}"/> likes
+            </small>
+
+        </article>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- RESOURCES -->
+
+<c:when test="${module eq 'resources'}">
+
+    <form class="panel p-3 mb-4" method="post">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+
+        <div class="row g-2">
+
+            <div class="col-md-4">
+                <input class="form-control" name="title"
+                       placeholder="Resource title" required>
+            </div>
+
+            <div class="col-md-6">
+                <input class="form-control" name="url"
+                       type="url" placeholder="https://..." required>
+            </div>
+
+            <div class="col-md-2">
+                <input class="form-control" name="category"
+                       placeholder="Category">
+            </div>
+
+        </div>
+
+        <button class="btn btn-primary mt-3">Share resource</button>
+    </form>
+
+    <div class="panel p-3">
+
+        <c:forEach items="${rows}" var="r">
+
+            <div class="resource-row">
+
+                <div>
+                    <strong><c:out value="${r.c2}"/></strong>
+                    <div class="text-muted small">
+                        <c:out value="${r.c4}"/>
+                    </div>
+                </div>
+
+                <a href="<c:out value='${r.c3}'/>"
+                   target="_blank" rel="noopener noreferrer">
+                    Open resource →
+                </a>
+
+            </div>
+
+        </c:forEach>
+
+    </div>
+
+</c:when>
+
+<!-- NOTIFICATIONS -->
+
+<c:when test="${module eq 'notifications'}">
+
+    <form method="post" class="mb-3">
+        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+        <input type="hidden" name="action" value="all">
+        <button class="btn btn-outline-primary">
+            Mark all as read
+        </button>
+    </form>
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2 d-flex justify-content-between">
+
+            <div>
+                <c:out value="${r.c2}"/>
+                <div class="small text-muted">
+                    <c:out value="${r.c5}"/>
+                </div>
+            </div>
+
+            <c:if test="${not r.c4}">
+                <form method="post">
+                    <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                    <input type="hidden" name="action" value="${r.c1}">
+
+                    <button class="btn btn-sm btn-outline-secondary">
+                        Mark read
+                    </button>
+                </form>
+            </c:if>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- REQUESTS -->
+
+<c:when test="${module eq 'requests'}">
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2">
+
+            <strong><c:out value="${r.c2}"/></strong>
+            · <c:out value="${r.c3}"/>
+
+            <span class="badge text-bg-light ms-2">
+                <c:out value="${r.c4}"/>
+            </span>
+
+            <c:if test="${r.c4 eq 'PENDING'}">
+
+                <div class="d-flex gap-2 mt-2">
+
+                    <form method="post">
+                        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                        <input type="hidden" name="id" value="${r.c1}">
+                        <input type="hidden" name="action" value="ACCEPTED">
+
+                        <button class="btn btn-sm btn-outline-success">
+                            Accept
+                        </button>
+                    </form>
+
+                    <form method="post">
+                        <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                        <input type="hidden" name="id" value="${r.c1}">
+                        <input type="hidden" name="action" value="REJECTED">
+
+                        <button class="btn btn-sm btn-outline-danger">
+                            Reject
+                        </button>
+                    </form>
+
+                </div>
+
+            </c:if>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- SESSIONS -->
+
+<c:when test="${module eq 'sessions'}">
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2">
+
+            <strong><c:out value="${r.c2}"/></strong>
+
+            <div class="text-muted">
+                <c:out value="${r.c3}"/> ·
+                <c:out value="${r.c4}"/> minutes ·
+                <c:out value="${r.c5}"/>
+            </div>
+
+            <c:if test="${not empty r.c6}">
+                <a class="btn btn-sm btn-success mt-2"
+                   href="<c:out value='${r.c6}'/>"
+                   target="_blank" rel="noopener noreferrer">
+                    Join meeting
+                </a>
+            </c:if>
+
+            <c:if test="${r.c5 eq 'SCHEDULED'}">
+
+                <form method="post" class="mt-2">
+                    <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                    <input type="hidden" name="id" value="${r.c1}">
+                    <input type="hidden" name="action" value="cancel">
+
+                    <button class="btn btn-sm btn-outline-danger">
+                        Cancel session
+                    </button>
+                </form>
+
+                <form method="post" class="mt-2">
+                    <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+                    <input type="hidden" name="id" value="${r.c1}">
+
+                    <input class="form-control form-control-sm d-inline-block w-auto"
+                           name="meetingLink" type="url"
+                           placeholder="Google Meet URL">
+
+                    <button class="btn btn-sm btn-outline-primary">
+                        Save meeting link
+                    </button>
+                </form>
+
+            </c:if>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- PARTNERS -->
+
+<c:when test="${module eq 'partners'}">
+
+    <form class="mb-3" method="get">
+        <input class="form-control" name="q"
+               value="<c:out value='${param.q}'/>"
+               placeholder="Search students by name or profile">
+
+        <button class="btn btn-primary mt-2">Search</button>
+    </form>
+
+    <c:forEach items="${rows}" var="r">
+
+        <div class="panel p-3 mb-2">
+
+            <strong><c:out value="${r.c2}"/></strong>
+
+            <div class="text-muted">
+                <c:out value="${r.c3}"/>
+            </div>
+
+            <p><c:out value="${r.c4}"/></p>
+
+        </div>
+
+    </c:forEach>
+
+</c:when>
+
+<!-- WALLET -->
+
+<c:when test="${module eq 'wallet'}">
+
+    <c:choose>
+
+        <c:when test="${not empty rows}">
+            <c:forEach items="${rows}" var="r">
+
+                <div class="panel p-4">
+                    <div class="eyebrow">CURRENT SKILL COINS</div>
+
+                    <div class="display-4">
+                        <c:out value="${r.c1}"/>
+                    </div>
+
+                    <p class="text-muted">
+                        Your current Skill Coins balance.
+                    </p>
+                </div>
+
+            </c:forEach>
+        </c:when>
+
+        <c:otherwise>
+            <div class="panel p-4">
+                Your wallet balance is currently 0 coins.
+            </div>
+        </c:otherwise>
+
+    </c:choose>
+
+</c:when>
+
+<!-- ACHIEVEMENTS / CERTIFICATES -->
+
+<c:when test="${module eq 'achievements'}">
+
+    <div class="panel p-3">
+
+        <h2 class="h5 mb-3">My Certificates</h2>
+
+        <c:forEach items="${rows}" var="r">
+
+            <div class="resource-row">
+
+                <div>
+                    <strong>
+                        <c:out value="${r.c2}"/>
+                    </strong>
+
+                    <div class="small text-muted">
+                        Certificate:
+                        <c:out value="${r.c1}"/>
+                    </div>
+                </div>
+
+                <span class="text-muted">
+                    <c:out value="${r.c3}"/>
+                </span>
+
+            </div>
+
+        </c:forEach>
+
+        <c:if test="${empty rows}">
+            <p class="text-muted">
+                No certificates available yet.
+            </p>
+        </c:if>
+
+    </div>
+
+</c:when>
+
+</c:choose>
+
+</main>
+</div>
+</div>
+
+</body>
+</html>
+
+========================================
+FILE: src\main\webapp\WEB-INF\views\register.jsp
+========================================
+<%@ page contentType="text/html;charset=UTF-8" %><%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"><link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet"></head><body>
+<main class="auth card p-4"><h1 class="brand h3">SkillBridge</h1>
+<c:if test="${not empty error}"><div class="alert alert-danger" role="alert"><c:out value="${error}"/></div></c:if>
+<form method="post" action="${pageContext.request.contextPath}/register"><input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="name">Full name</label><input class="form-control mb-3" id="name" name="name" type="text" maxlength="100" required>
+<label class="form-label" for="mobile">Mobile number</label><input class="form-control mb-3" id="mobile" name="mobile" type="tel" pattern="[6-9][0-9]{9}" required>
+<label class="form-label" for="college">College</label><input class="form-control mb-3" id="college" name="college" type="text" maxlength="150" required>
+<label class="form-label" for="email">Email</label><input class="form-control mb-3" id="email" name="email" type="email" maxlength="150" required>
+<label class="form-label" for="password">Password</label><input class="form-control mb-3" id="password" name="password" type="password" minlength="8" maxlength="72" required>
+<button class="btn btn-primary w-100">Create account</button></form><a class="mt-3" href="login">I already have an account</a>
+</main></body></html>
+
+========================================
+FILE: src\main\webapp\WEB-INF\views\reset-password.jsp
+========================================
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Password | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+<main class="auth card p-4">
+<h1 class="brand h3">SkillBridge</h1>
+<p class="eyebrow mt-3">NEW PASSWORD</p>
+<h2 class="h4 fw-bold">Create a new password</h2>
+<p class="text-secondary">Choose a new password for your SkillBridge account.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger"><c:out value="${error}"/></div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/reset-password">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="password">New password</label>
+<input class="form-control mb-3" type="password" id="password" name="password" minlength="8" maxlength="72" required>
+
+<label class="form-label" for="confirmPassword">Confirm new password</label>
+<input class="form-control mb-3" type="password" id="confirmPassword" name="confirmPassword" minlength="8" maxlength="72" required>
+
+<button class="btn btn-primary w-100">Update password</button>
+</form>
+</main>
+</body>
+</html>
+
+========================================
+FILE: src\main\webapp\WEB-INF\views\verify-otp.jsp
+========================================
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verify OTP | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+<body>
+<main class="auth card p-4">
+<h1 class="brand h3">SkillBridge</h1>
+<p class="eyebrow mt-3">SECURE VERIFICATION</p>
+<h2 class="h4 fw-bold">Verify your email</h2>
+<p class="text-secondary">Enter the 6-digit code sent to your registered email. It expires in 5 minutes.</p>
+
+<c:if test="${not empty error}">
+<div class="alert alert-danger"><c:out value="${error}"/></div>
+</c:if>
+
+<form method="post" action="${pageContext.request.contextPath}/verify-otp">
+<input type="hidden" name="csrf" value="${sessionScope.csrf}">
+<label class="form-label" for="otp">Verification code</label>
+<input class="form-control mb-3 text-center fs-4" type="text" id="otp" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+<button class="btn btn-primary w-100">Verify OTP</button>
+</form>
+
+<a class="mt-3 text-center" href="${pageContext.request.contextPath}/forgot-password">Request another code</a>
+</main>
+</body>
+</html>

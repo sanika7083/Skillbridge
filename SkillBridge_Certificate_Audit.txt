@@ -1,0 +1,2373 @@
+SKILLBRIDGE COMPLETE CERTIFICATE AUDIT
+
+========== FILE: src\main\java\com\skillbridge\web\CertificateServlet.java ==========
+
+package com.skillbridge.web;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.MultiFormatWriter;
+import com.google.zxing.client.j2se.MatrixToImageWriter;
+import com.google.zxing.common.BitMatrix;
+
+import com.lowagie.text.Document;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Rectangle;
+import com.lowagie.text.pdf.PdfContentByte;
+import com.lowagie.text.pdf.PdfPageEventHelper;
+import com.lowagie.text.pdf.PdfWriter;
+
+import com.skillbridge.util.Db;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+
+import java.awt.Color;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@WebServlet("/app/certificates/*")
+public class CertificateServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(HttpServletRequest request,
+                         HttpServletResponse response)
+            throws ServletException, IOException {
+
+        HttpSession session = request.getSession(false);
+
+        if (session == null || session.getAttribute("userId") == null) {
+            response.sendRedirect(request.getContextPath() + "/login");
+            return;
+        }
+
+        int userId = ((Number) session.getAttribute("userId")).intValue();
+
+        String path = request.getPathInfo();
+
+        if ("/download".equals(path)) {
+            downloadCertificate(request, response, userId);
+            return;
+        }
+
+        try (Connection con = Db.get()) {
+
+            // Completed sessions eligible for certificates.
+            // Both actual participants must have confirmed completion.
+            String eligibleSql =
+                "SELECT s.id AS session_id, sk.skill_name, " +
+                "s.completed_at::date AS completion_date " +
+                "FROM sessions s " +
+                "JOIN skill_requests r ON r.id = s.request_id " +
+                "JOIN skills sk ON sk.id = r.skill_id " +
+                "WHERE s.status = 'completed' " +
+                "AND (r.requester_id = ? OR r.receiver_id = ?) " +
+                "AND EXISTS (" +
+                " SELECT 1 FROM session_completions sc " +
+                " WHERE sc.session_id = s.id " +
+                " AND sc.user_id = r.requester_id" +
+                ") " +
+                "AND EXISTS (" +
+                " SELECT 1 FROM session_completions sc " +
+                " WHERE sc.session_id = s.id " +
+                " AND sc.user_id = r.receiver_id" +
+                ") " +
+                "AND NOT EXISTS (" +
+                " SELECT 1 FROM certificates c " +
+                " WHERE c.user_id = ? AND c.session_id = s.id" +
+                ") " +
+                "ORDER BY s.completed_at DESC";
+
+            List<Map<String, Object>> eligible = new ArrayList<>();
+
+            try (PreparedStatement ps = con.prepareStatement(eligibleSql)) {
+
+                ps.setInt(1, userId);
+                ps.setInt(2, userId);
+                ps.setInt(3, userId);
+
+                try (ResultSet rs = ps.executeQuery()) {
+
+                    while (rs.next()) {
+                        Map<String, Object> item = new HashMap<>();
+
+                        item.put("sessionId", rs.getInt("session_id"));
+                        item.put("skillName", rs.getString("skill_name"));
+                        item.put("completionDate",
+                                 rs.getDate("completion_date"));
+
+                        eligible.add(item);
+                    }
+                }
+            }
+
+            request.setAttribute("eligibleSessions", eligible);
+
+            // Already issued certificates.
+            String issuedSql =
+                "SELECT id, certificate_code, skill_name, " +
+                "completion_date, issued_at, session_id " +
+                "FROM certificates " +
+                "WHERE user_id = ? " +
+                "ORDER BY issued_at DESC";
+
+            List<Map<String, Object>> issued = new ArrayList<>();
+
+            try (PreparedStatement ps = con.prepareStatement(issuedSql)) {
+
+                ps.setInt(1, userId);
+
+                try (ResultSet rs = ps.executeQuery()) {
+
+                    while (rs.next()) {
+                        Map<String, Object> item = new HashMap<>();
+
+                        item.put("id", rs.getInt("id"));
+                        item.put("code", rs.getString("certificate_code"));
+                        item.put("skill", rs.getString("skill_name"));
+                        item.put("completionDate",
+                                 rs.getDate("completion_date"));
+                        item.put("issuedAt", rs.getTimestamp("issued_at"));
+                        item.put("sessionId", rs.getInt("session_id"));
+
+                        issued.add(item);
+                    }
+                }
+            }
+
+            request.setAttribute("issuedCertificates", issued);
+
+            request.getRequestDispatcher(
+                "/WEB-INF/views/certificates.jsp"
+            ).forward(request, response);
+
+        } catch (Exception e) {
+            throw new ServletException(
+                "Unable to load certificates.", e
+            );
+        }
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest request,
+                          HttpServletResponse response)
+            throws ServletException, IOException {
+
+        HttpSession session = request.getSession(false);
+
+        if (session == null || session.getAttribute("userId") == null) {
+            response.sendRedirect(request.getContextPath() + "/login");
+            return;
+        }
+
+        int userId = ((Number) session.getAttribute("userId")).intValue();
+
+        if (!"issue".equals(request.getParameter("action"))) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
+
+        int sessionId;
+
+        try {
+            sessionId = Integer.parseInt(
+                request.getParameter("sessionId")
+            );
+
+            if (sessionId <= 0) {
+                throw new NumberFormatException();
+            }
+
+        } catch (NumberFormatException e) {
+            response.sendError(
+                HttpServletResponse.SC_BAD_REQUEST,
+                "Invalid session ID."
+            );
+            return;
+        }
+
+        try (Connection con = Db.get()) {
+
+            con.setAutoCommit(false);
+
+            try {
+                /*
+                 * Lock the session row to prevent simultaneous
+                 * certificate issuance for the same session.
+                 */
+                String checkSql =
+                    "SELECT sk.skill_name, s.completed_at::date " +
+                    "FROM sessions s " +
+                    "JOIN skill_requests r ON r.id = s.request_id " +
+                    "JOIN skills sk ON sk.id = r.skill_id " +
+                    "WHERE s.id = ? " +
+                    "AND s.status = 'completed' " +
+                    "AND (r.requester_id = ? OR r.receiver_id = ?) " +
+                    "AND EXISTS (" +
+                    " SELECT 1 FROM session_completions sc " +
+                    " WHERE sc.session_id = s.id " +
+                    " AND sc.user_id = r.requester_id" +
+                    ") " +
+                    "AND EXISTS (" +
+                    " SELECT 1 FROM session_completions sc " +
+                    " WHERE sc.session_id = s.id " +
+                    " AND sc.user_id = r.receiver_id" +
+                    ") " +
+                    "FOR UPDATE OF s";
+
+                String skillName;
+                java.sql.Date completionDate;
+
+                try (PreparedStatement ps =
+                         con.prepareStatement(checkSql)) {
+
+                    ps.setInt(1, sessionId);
+                    ps.setInt(2, userId);
+                    ps.setInt(3, userId);
+
+                    try (ResultSet rs = ps.executeQuery()) {
+
+                        if (!rs.next()) {
+                            throw new IllegalArgumentException(
+                                "Session is not eligible for a certificate."
+                            );
+                        }
+
+                        skillName = rs.getString("skill_name");
+                        completionDate = rs.getDate("completed_at");
+                    }
+                }
+
+                // Prevent duplicate certificate for the same user/session.
+                String duplicateSql =
+                    "SELECT id FROM certificates " +
+                    "WHERE user_id = ? AND session_id = ?";
+
+                try (PreparedStatement ps =
+                         con.prepareStatement(duplicateSql)) {
+
+                    ps.setInt(1, userId);
+                    ps.setInt(2, sessionId);
+
+                    try (ResultSet rs = ps.executeQuery()) {
+
+                        if (rs.next()) {
+                            con.rollback();
+
+                            response.sendRedirect(
+                                request.getContextPath()
+                                + "/app/certificates?alreadyIssued=1"
+                            );
+                            return;
+                        }
+                    }
+                }
+
+                String certificateCode =
+                    "SB-" + UUID.randomUUID()
+                                .toString()
+                                .replace("-", "")
+                                .substring(0, 12)
+                                .toUpperCase();
+
+                UUID verificationToken = UUID.randomUUID();
+
+                String insertSql =
+                    "INSERT INTO certificates " +
+                    "(user_id, certificate_code, skill_name, " +
+                    "completion_date, verification_token, session_id) " +
+                    "VALUES (?, ?, ?, ?, ?, ?)";
+
+                try (PreparedStatement ps =
+                         con.prepareStatement(insertSql)) {
+
+                    ps.setInt(1, userId);
+                    ps.setString(2, certificateCode);
+                    ps.setString(3, skillName);
+                    ps.setDate(4, completionDate);
+                    ps.setObject(5, verificationToken);
+                    ps.setInt(6, sessionId);
+
+                    ps.executeUpdate();
+                }
+
+                con.commit();
+
+            } catch (IllegalArgumentException e) {
+
+                con.rollback();
+
+                response.sendError(
+                    HttpServletResponse.SC_BAD_REQUEST,
+                    e.getMessage()
+                );
+                return;
+
+            } catch (Exception e) {
+
+                con.rollback();
+                throw e;
+
+            } finally {
+                con.setAutoCommit(true);
+            }
+
+        } catch (Exception e) {
+            throw new ServletException(
+                "Certificate issuance failed.", e
+            );
+        }
+
+        response.sendRedirect(
+            request.getContextPath() + "/app/certificates?issued=1"
+        );
+    }
+
+    private void downloadCertificate(HttpServletRequest request,
+                                     HttpServletResponse response,
+                                     int userId)
+            throws IOException, ServletException {
+
+        int certificateId;
+
+        try {
+            certificateId = Integer.parseInt(
+                request.getParameter("id")
+            );
+
+            if (certificateId <= 0) {
+                throw new NumberFormatException();
+            }
+
+        } catch (NumberFormatException e) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
+
+        String sql =
+            "SELECT c.certificate_code, c.skill_name, " +
+            "c.completion_date, c.issued_at, c.verification_token, " +
+            "u.full_name " +
+            "FROM certificates c " +
+            "JOIN users u ON u.id = c.user_id " +
+            "WHERE c.id = ? AND c.user_id = ?";
+
+        try (Connection con = Db.get();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+
+            ps.setInt(1, certificateId);
+            ps.setInt(2, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+
+                if (!rs.next()) {
+                    response.sendError(
+                        HttpServletResponse.SC_NOT_FOUND
+                    );
+                    return;
+                }
+
+                String code = rs.getString("certificate_code");
+                String skill = rs.getString("skill_name");
+                String learner = rs.getString("full_name");
+                String token = rs.getString("verification_token");
+
+                java.sql.Date completion =
+                    rs.getDate("completion_date");
+
+                Timestamp issued = rs.getTimestamp("issued_at");
+
+                createPdf(
+                    response, request, code, skill, learner,
+                    token, completion, issued
+                );
+            }
+
+        } catch (Exception e) {
+            throw new ServletException(
+                "PDF generation failed.", e
+            );
+        }
+    }
+
+    private void createPdf(HttpServletResponse response,
+                           HttpServletRequest request,
+                           String code,
+                           String skill,
+                           String learner,
+                           String token,
+                           java.sql.Date completion,
+                           Timestamp issued)
+            throws Exception {
+
+        response.setContentType("application/pdf");
+
+        response.setHeader(
+            "Content-Disposition",
+            "attachment; filename=SkillBridge-" + code + ".pdf"
+        );
+
+        Document document = new Document(
+            PageSize.A4.rotate(), 48, 48, 38, 38
+        );
+
+        PdfWriter writer = PdfWriter.getInstance(
+            document, response.getOutputStream()
+        );
+
+        writer.setPageEvent(new PdfPageEventHelper() {
+
+            @Override
+            public void onEndPage(PdfWriter writer, Document doc) {
+
+                PdfContentByte canvas = writer.getDirectContent();
+                Rectangle page = doc.getPageSize();
+
+                canvas.setColorStroke(new Color(190, 150, 65));
+                canvas.setLineWidth(3);
+
+                canvas.rectangle(
+                    22, 22,
+                    page.getWidth() - 44,
+                    page.getHeight() - 44
+                );
+
+                canvas.stroke();
+
+                canvas.setColorStroke(new Color(225, 205, 155));
+                canvas.setLineWidth(1);
+
+                canvas.rectangle(
+                    30, 30,
+                    page.getWidth() - 60,
+                    page.getHeight() - 60
+                );
+
+                canvas.stroke();
+            }
+        });
+
+        document.open();
+
+        // Official SkillBridge logo.
+        String logoPath = getServletContext().getRealPath(
+            "/assets/logo.png"
+        );
+
+        if (logoPath != null && new File(logoPath).exists()) {
+
+            Image logo = Image.getInstance(logoPath);
+            logo.scaleToFit(145, 65);
+            logo.setAlignment(Element.ALIGN_CENTER);
+
+            document.add(logo);
+        }
+
+        Font heading = FontFactory.getFont(
+            FontFactory.HELVETICA_BOLD,
+            30,
+            new Color(35, 50, 85)
+        );
+
+        Font subtitle = FontFactory.getFont(
+            FontFactory.HELVETICA,
+            13,
+            new Color(105, 105, 105)
+        );
+
+        Font nameFont = FontFactory.getFont(
+            FontFactory.HELVETICA_BOLD,
+            27,
+            new Color(30, 55, 95)
+        );
+
+        Font body = FontFactory.getFont(
+            FontFactory.HELVETICA,
+            14,
+            Color.DARK_GRAY
+        );
+
+        Font skillFont = FontFactory.getFont(
+            FontFactory.HELVETICA_BOLD,
+            21,
+            new Color(160, 115, 35)
+        );
+
+        Paragraph title = new Paragraph(
+            "CERTIFICATE OF COMPLETION", heading
+        );
+
+        title.setAlignment(Element.ALIGN_CENTER);
+        title.setSpacingBefore(8);
+        title.setSpacingAfter(12);
+
+        document.add(title);
+
+        Paragraph tagline = new Paragraph(
+            "Connect Skills. Exchange Knowledge. Grow Together.",
+            subtitle
+        );
+
+        tagline.setAlignment(Element.ALIGN_CENTER);
+        tagline.setSpacingAfter(24);
+
+        document.add(tagline);
+
+        Paragraph intro = new Paragraph(
+            "This certificate is proudly presented to",
+            body
+        );
+
+        intro.setAlignment(Element.ALIGN_CENTER);
+        intro.setSpacingAfter(14);
+
+        document.add(intro);
+
+        Paragraph learnerName = new Paragraph(learner, nameFont);
+
+        learnerName.setAlignment(Element.ALIGN_CENTER);
+        learnerName.setSpacingAfter(15);
+
+        document.add(learnerName);
+
+        Paragraph completed = new Paragraph(
+            "for successfully completing the learning session in",
+            body
+        );
+
+        completed.setAlignment(Element.ALIGN_CENTER);
+        completed.setSpacingAfter(12);
+
+        document.add(completed);
+
+        Paragraph skillName = new Paragraph(skill, skillFont);
+
+        skillName.setAlignment(Element.ALIGN_CENTER);
+        skillName.setSpacingAfter(20);
+
+        document.add(skillName);
+
+        String completionText = completion == null
+            ? "Completion date unavailable"
+            : completion.toLocalDate().toString();
+
+        Paragraph date = new Paragraph(
+            "Completion Date: " + completionText,
+            body
+        );
+
+        date.setAlignment(Element.ALIGN_CENTER);
+        date.setSpacingAfter(7);
+
+        document.add(date);
+
+        String issuedText = issued == null
+            ? "Issue date unavailable"
+            : issued.toLocalDateTime().toLocalDate().toString();
+
+        Paragraph issueDate = new Paragraph(
+            "Issue Date: " + issuedText,
+            subtitle
+        );
+
+        issueDate.setAlignment(Element.ALIGN_CENTER);
+        issueDate.setSpacingAfter(7);
+
+        document.add(issueDate);
+
+        Paragraph certificateNumber = new Paragraph(
+            "Certificate ID: " + code,
+            subtitle
+        );
+
+        certificateNumber.setAlignment(Element.ALIGN_CENTER);
+        certificateNumber.setSpacingAfter(12);
+
+        document.add(certificateNumber);
+
+        String verifyUrl =
+            request.getScheme() + "://"
+            + request.getServerName()
+            + (request.getServerPort() == 80
+                || request.getServerPort() == 443
+                ? "" : ":" + request.getServerPort())
+            + request.getContextPath()
+            + "/verify-certificate?token=" + token;
+
+        BitMatrix matrix = new MultiFormatWriter().encode(
+            verifyUrl,
+            BarcodeFormat.QR_CODE,
+            150,
+            150
+        );
+
+        ByteArrayOutputStream qrOutput =
+            new ByteArrayOutputStream();
+
+        MatrixToImageWriter.writeToStream(
+            matrix, "PNG", qrOutput
+        );
+
+        Image qr = Image.getInstance(qrOutput.toByteArray());
+
+        qr.scaleToFit(78, 78);
+        qr.setAlignment(Element.ALIGN_CENTER);
+
+        document.add(qr);
+
+        Paragraph verification = new Paragraph(
+            "Scan QR code to verify this certificate",
+            subtitle
+        );
+
+        verification.setAlignment(Element.ALIGN_CENTER);
+        verification.setSpacingBefore(4);
+
+        document.add(verification);
+
+        document.close();
+    }
+}
+
+========== FILE: src\main\java\com\skillbridge\web\CertificateVerifyServlet.java ==========
+
+package com.skillbridge.web;
+
+import com.skillbridge.util.Db;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+
+import java.io.IOException;
+import java.sql.*;
+import java.util.HashMap;
+import java.util.Map;
+
+@WebServlet("/verify-certificate")
+public class CertificateVerifyServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(HttpServletRequest request,
+                         HttpServletResponse response)
+            throws ServletException, IOException {
+
+        String token = request.getParameter("token");
+
+        if (token == null || token.isBlank()) {
+            request.setAttribute("valid", false);
+            request.getRequestDispatcher(
+                "/WEB-INF/views/verify-certificate.jsp"
+            ).forward(request, response);
+            return;
+        }
+
+        String sql =
+            "SELECT c.certificate_code, c.skill_name, " +
+            "c.completion_date, c.issued_at, u.full_name " +
+            "FROM certificates c " +
+            "JOIN users u ON u.id = c.user_id " +
+            "WHERE c.verification_token = ?";
+
+        try (Connection con = Db.get();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+
+            ps.setObject(1, java.util.UUID.fromString(token));
+
+            try (ResultSet rs = ps.executeQuery()) {
+
+                if (rs.next()) {
+                    Map<String, Object> certificate = new HashMap<>();
+
+                    certificate.put(
+                        "code", rs.getString("certificate_code")
+                    );
+                    certificate.put(
+                        "skill", rs.getString("skill_name")
+                    );
+                    certificate.put(
+                        "learner", rs.getString("full_name")
+                    );
+                    certificate.put(
+                        "completionDate", rs.getDate("completion_date")
+                    );
+                    certificate.put(
+                        "issuedAt", rs.getTimestamp("issued_at")
+                    );
+
+                    request.setAttribute("valid", true);
+                    request.setAttribute("certificate", certificate);
+
+                } else {
+                    request.setAttribute("valid", false);
+                }
+            }
+
+        } catch (IllegalArgumentException e) {
+            request.setAttribute("valid", false);
+        } catch (Exception e) {
+            throw new ServletException(
+                "Certificate verification failed.", e
+            );
+        }
+
+        request.getRequestDispatcher(
+            "/WEB-INF/views/verify-certificate.jsp"
+        ).forward(request, response);
+    }
+}
+
+========== FILE: src\main\java\com\skillbridge\web\SessionServlet.java ==========
+
+package com.skillbridge.web;
+
+import com.skillbridge.util.Db;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+
+import java.io.IOException;
+import java.net.URI;
+import java.sql.*;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.*;
+
+@WebServlet("/app/sessions/*")
+public class SessionServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse res)
+            throws ServletException, IOException {
+
+        Integer userId = (Integer) req.getSession().getAttribute("userId");
+        if (userId == null) {
+            res.sendRedirect(req.getContextPath() + "/login");
+            return;
+        }
+
+        List<Map<String, Object>> sessions = new ArrayList<>();
+        List<Map<String, Object>> acceptedRequests = new ArrayList<>();
+
+        String sessionSql = """
+            SELECT s.id, s.request_id, s.session_date, s.session_time,
+                   s.status, s.duration_minutes, s.meeting_link, s.notes,
+                   s.scheduled_by, s.completed_at,
+                   sk.skill_name,
+                   requester.id AS requester_id,
+                   requester.full_name AS requester_name,
+                   receiver.id AS receiver_id,
+                   receiver.full_name AS receiver_name,
+                   CASE WHEN s.scheduled_by = ? THEN 'Scheduled by you'
+                        ELSE 'Scheduled by partner' END AS schedule_direction,
+                   (SELECT COUNT(*) FROM session_completions sc
+                    WHERE sc.session_id = s.id) AS completion_count,
+                   (SELECT COUNT(*) FROM session_feedback sf
+                    WHERE sf.session_id = s.id) AS feedback_count
+            FROM sessions s
+            JOIN skill_requests r ON r.id = s.request_id
+            LEFT JOIN skills sk ON sk.id = r.skill_id
+            LEFT JOIN users requester ON requester.id = r.requester_id
+            LEFT JOIN users receiver ON receiver.id = r.receiver_id
+            WHERE r.requester_id = ? OR r.receiver_id = ?
+            ORDER BY s.session_date DESC, s.session_time DESC
+            LIMIT 100
+            """;
+
+        String requestSql = """
+            SELECT r.id, sk.skill_name,
+                   requester.full_name AS requester_name,
+                   receiver.full_name AS receiver_name,
+                   CASE WHEN r.requester_id = ? THEN 'You requested'
+                        ELSE 'They requested' END AS direction
+            FROM skill_requests r
+            LEFT JOIN skills sk ON sk.id = r.skill_id
+            LEFT JOIN users requester ON requester.id = r.requester_id
+            LEFT JOIN users receiver ON receiver.id = r.receiver_id
+            WHERE (r.requester_id = ? OR r.receiver_id = ?)
+              AND LOWER(r.status) = 'accepted'
+              AND NOT EXISTS (
+                  SELECT 1 FROM sessions s WHERE s.request_id = r.id
+              )
+            ORDER BY r.created_at DESC
+            LIMIT 100
+            """;
+
+        try (Connection con = Db.get()) {
+
+            try (PreparedStatement ps = con.prepareStatement(sessionSql)) {
+                ps.setInt(1, userId);
+                ps.setInt(2, userId);
+                ps.setInt(3, userId);
+
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Map<String, Object> row = new HashMap<>();
+                        row.put("id", rs.getInt("id"));
+                        row.put("requestId", rs.getInt("request_id"));
+                        row.put("date", rs.getDate("session_date"));
+                        row.put("time", rs.getTime("session_time"));
+                        row.put("status", rs.getString("status"));
+                        row.put("duration", rs.getInt("duration_minutes"));
+                        row.put("meetingLink", rs.getString("meeting_link"));
+                        row.put("notes", rs.getString("notes"));
+                        row.put("skillName", rs.getString("skill_name"));
+                        row.put("requesterId", rs.getInt("requester_id"));
+                        row.put("requesterName", rs.getString("requester_name"));
+                        row.put("receiverId", rs.getInt("receiver_id"));
+                        row.put("receiverName", rs.getString("receiver_name"));
+                        row.put("direction", rs.getString("schedule_direction"));
+                        row.put("completionCount", rs.getInt("completion_count"));
+                        row.put("feedbackCount", rs.getInt("feedback_count"));
+                        sessions.add(row);
+                    }
+                }
+            }
+
+            try (PreparedStatement ps = con.prepareStatement(requestSql)) {
+                ps.setInt(1, userId);
+                ps.setInt(2, userId);
+                ps.setInt(3, userId);
+
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Map<String, Object> row = new HashMap<>();
+                        row.put("id", rs.getInt("id"));
+                        row.put("skillName", rs.getString("skill_name"));
+                        row.put("requesterName", rs.getString("requester_name"));
+                        row.put("receiverName", rs.getString("receiver_name"));
+                        row.put("direction", rs.getString("direction"));
+                        acceptedRequests.add(row);
+                    }
+                }
+            }
+
+            req.setAttribute("sessions", sessions);
+            req.setAttribute("acceptedRequests", acceptedRequests);
+
+            req.getRequestDispatcher("/WEB-INF/views/sessions.jsp")
+                    .forward(req, res);
+
+        } catch (SQLException ex) {
+            throw new ServletException("Unable to load sessions.", ex);
+        }
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse res)
+            throws ServletException, IOException {
+
+        Integer userId = (Integer) req.getSession().getAttribute("userId");
+
+        if (userId == null) {
+            res.sendRedirect(req.getContextPath() + "/login");
+            return;
+        }
+
+        String action = value(req, "action");
+
+        try (Connection con = Db.get()) {
+            con.setAutoCommit(false);
+
+            try {
+                switch (action) {
+                    case "schedule" -> schedule(con, userId, req);
+                    case "link" -> updateLink(con, userId, req);
+                    case "cancel" -> cancel(con, userId, req);
+                    case "complete" -> complete(con, userId, req);
+                    case "feedback" -> feedback(con, userId, req);
+                    default -> throw new IllegalArgumentException("Invalid session action.");
+                }
+
+                con.commit();
+                req.getSession().setAttribute("sessionFlash",
+                        "Session updated successfully.");
+
+            } catch (Exception ex) {
+                con.rollback();
+                req.getSession().setAttribute("sessionFlashError",
+                        ex.getMessage() == null
+                                ? "Unable to update session."
+                                : ex.getMessage());
+            }
+
+        } catch (SQLException ex) {
+            throw new ServletException("Session operation failed.", ex);
+        }
+
+        res.sendRedirect(req.getContextPath() + "/app/sessions");
+    }
+
+    private void schedule(Connection con, int userId, HttpServletRequest req)
+            throws Exception {
+
+        int requestId = number(req, "requestId");
+        LocalDate date = LocalDate.parse(value(req, "sessionDate"));
+        LocalTime time = LocalTime.parse(value(req, "sessionTime"));
+        int duration = number(req, "duration");
+        String notes = value(req, "notes");
+
+        if (!date.isAfter(LocalDate.now())
+                && !(date.equals(LocalDate.now()) && time.isAfter(LocalTime.now()))) {
+            throw new IllegalArgumentException("Please select a future date and time.");
+        }
+
+        if (duration < 15 || duration > 240) {
+            throw new IllegalArgumentException("Duration must be between 15 and 240 minutes.");
+        }
+
+        int otherUser;
+
+        String check = """
+            SELECT requester_id, receiver_id
+            FROM skill_requests
+            WHERE id = ? AND LOWER(status) = 'accepted'
+              AND (requester_id = ? OR receiver_id = ?)
+            FOR UPDATE
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(check)) {
+            ps.setInt(1, requestId);
+            ps.setInt(2, userId);
+            ps.setInt(3, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException(
+                            "Only participants of an accepted request can schedule a session.");
+                }
+
+                int requester = rs.getInt("requester_id");
+                int receiver = rs.getInt("receiver_id");
+                otherUser = requester == userId ? receiver : requester;
+            }
+        }
+
+        String insert = """
+            INSERT INTO sessions
+                (request_id, session_date, session_time, status,
+                 duration_minutes, notes, scheduled_by)
+            VALUES (?, ?, ?, 'scheduled', ?, ?, ?)
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(insert)) {
+            ps.setInt(1, requestId);
+            ps.setDate(2, java.sql.Date.valueOf(date));
+            ps.setTime(3, Time.valueOf(time));
+            ps.setInt(4, duration);
+            ps.setString(5, notes.isBlank() ? null : notes);
+            ps.setInt(6, userId);
+            ps.executeUpdate();
+        }
+
+        notifyUser(con, otherUser, "New session scheduled",
+                "A learning session has been scheduled. Open Sessions to view details.");
+    }
+
+    private void updateLink(Connection con, int userId, HttpServletRequest req)
+            throws Exception {
+
+        int sessionId = number(req, "sessionId");
+        String link = value(req, "meetingLink");
+
+        URI uri;
+        try {
+            uri = URI.create(link);
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Enter a valid meeting URL.");
+        }
+
+        if (!("https".equalsIgnoreCase(uri.getScheme())
+                || "http".equalsIgnoreCase(uri.getScheme()))
+                || uri.getHost() == null) {
+            throw new IllegalArgumentException("Meeting link must be a valid HTTP or HTTPS URL.");
+        }
+
+        String sql = """
+            UPDATE sessions s
+            SET meeting_link = ?, updated_at = CURRENT_TIMESTAMP
+            FROM skill_requests r
+            WHERE s.request_id = r.id
+              AND s.id = ?
+              AND LOWER(s.status) = 'scheduled'
+              AND (r.requester_id = ? OR r.receiver_id = ?)
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, link);
+            ps.setInt(2, sessionId);
+            ps.setInt(3, userId);
+            ps.setInt(4, userId);
+
+            if (ps.executeUpdate() != 1) {
+                throw new IllegalArgumentException("Session not found or no longer editable.");
+            }
+        }
+
+        notifyPartner(con, sessionId, userId,
+                "Meeting link updated", "The meeting link for your session was updated.");
+    }
+
+    private void cancel(Connection con, int userId, HttpServletRequest req)
+            throws Exception {
+
+        int sessionId = number(req, "sessionId");
+
+        String sql = """
+            UPDATE sessions s
+            SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+            FROM skill_requests r
+            WHERE s.request_id = r.id
+              AND s.id = ?
+              AND LOWER(s.status) = 'scheduled'
+              AND (r.requester_id = ? OR r.receiver_id = ?)
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, sessionId);
+            ps.setInt(2, userId);
+            ps.setInt(3, userId);
+
+            if (ps.executeUpdate() != 1) {
+                throw new IllegalArgumentException("Session cannot be cancelled.");
+            }
+        }
+
+        notifyPartner(con, sessionId, userId,
+                "Session cancelled", "Your learning session has been cancelled.");
+    }
+
+    private void complete(Connection con, int userId, HttpServletRequest req)
+            throws Exception {
+
+        int sessionId = number(req, "sessionId");
+
+        String check = """
+            SELECT s.status, r.requester_id, r.receiver_id
+            FROM sessions s
+            JOIN skill_requests r ON r.id = s.request_id
+            WHERE s.id = ?
+            FOR UPDATE OF s
+            """;
+
+        int otherUser;
+
+        try (PreparedStatement ps = con.prepareStatement(check)) {
+            ps.setInt(1, sessionId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new IllegalArgumentException("Session not found.");
+
+                if (!"scheduled".equalsIgnoreCase(rs.getString("status"))) {
+                    throw new IllegalArgumentException("This session is not active.");
+                }
+
+                int requester = rs.getInt("requester_id");
+                int receiver = rs.getInt("receiver_id");
+
+                if (requester != userId && receiver != userId) {
+                    throw new IllegalArgumentException("You are not a participant of this session.");
+                }
+
+                otherUser = requester == userId ? receiver : requester;
+            }
+        }
+
+        String insert = """
+            INSERT INTO session_completions (session_id, user_id)
+            VALUES (?, ?)
+            ON CONFLICT (session_id, user_id) DO NOTHING
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(insert)) {
+            ps.setInt(1, sessionId);
+            ps.setInt(2, userId);
+            ps.executeUpdate();
+        }
+
+        int confirmations;
+
+        try (PreparedStatement ps = con.prepareStatement(
+                "SELECT COUNT(*) FROM session_completions WHERE session_id = ?")) {
+            ps.setInt(1, sessionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                confirmations = rs.getInt(1);
+            }
+        }
+
+        if (confirmations >= 2) {
+            try (PreparedStatement ps = con.prepareStatement("""
+                UPDATE sessions
+                SET status = 'completed',
+                    completed_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND LOWER(status) = 'scheduled'
+                """)) {
+                ps.setInt(1, sessionId);
+                ps.executeUpdate();
+            }
+        }
+
+        notifyUser(con, otherUser, "Session completion confirmation",
+                confirmations >= 2
+                        ? "Both participants confirmed completion."
+                        : "Your partner confirmed the session. Please confirm it too.");
+    }
+
+    private void feedback(Connection con, int userId, HttpServletRequest req)
+            throws Exception {
+
+        int sessionId = number(req, "sessionId");
+        int rating = number(req, "rating");
+        String comment = value(req, "feedback");
+
+        if (rating < 1 || rating > 5) {
+            throw new IllegalArgumentException("Rating must be between 1 and 5.");
+        }
+
+        if (comment.length() > 1000) {
+            throw new IllegalArgumentException("Feedback must be under 1000 characters.");
+        }
+
+        String check = """
+            SELECT r.requester_id, r.receiver_id, s.status
+            FROM sessions s
+            JOIN skill_requests r ON r.id = s.request_id
+            WHERE s.id = ?
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(check)) {
+            ps.setInt(1, sessionId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new IllegalArgumentException("Session not found.");
+
+                int requester = rs.getInt("requester_id");
+                int receiver = rs.getInt("receiver_id");
+
+                if (requester != userId && receiver != userId) {
+                    throw new IllegalArgumentException("You are not a participant of this session.");
+                }
+
+                if (!"completed".equalsIgnoreCase(rs.getString("status"))) {
+                    throw new IllegalArgumentException(
+                            "Both participants must confirm completion before feedback.");
+                }
+            }
+        }
+
+        String insert = """
+            INSERT INTO session_feedback (session_id, reviewer_id, rating, feedback)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (session_id, reviewer_id) DO UPDATE
+            SET rating = EXCLUDED.rating,
+                feedback = EXCLUDED.feedback
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(insert)) {
+            ps.setInt(1, sessionId);
+            ps.setInt(2, userId);
+            ps.setInt(3, rating);
+            ps.setString(4, comment.isBlank() ? null : comment);
+            ps.executeUpdate();
+        }
+    }
+
+    private void notifyPartner(Connection con, int sessionId, int userId,
+                               String title, String message) throws SQLException {
+
+        String sql = """
+            SELECT CASE WHEN r.requester_id = ? THEN r.receiver_id
+                        ELSE r.requester_id END
+            FROM sessions s
+            JOIN skill_requests r ON r.id = s.request_id
+            WHERE s.id = ?
+              AND (r.requester_id = ? OR r.receiver_id = ?)
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.setInt(2, sessionId);
+            ps.setInt(3, userId);
+            ps.setInt(4, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    notifyUser(con, rs.getInt(1), title, message);
+                }
+            }
+        }
+    }
+
+    private void notifyUser(Connection con, int userId,
+                            String title, String message) throws SQLException {
+
+        String sql = """
+            INSERT INTO notifications (user_id, title, message, type, action_url)
+            VALUES (?, ?, ?, 'session', '/app/sessions')
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.setString(2, title);
+            ps.setString(3, message);
+            ps.executeUpdate();
+        }
+    }
+
+    private static int number(HttpServletRequest req, String key) {
+        try {
+            return Integer.parseInt(value(req, key));
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Invalid session details.");
+        }
+    }
+
+    private static String value(HttpServletRequest req, String key) {
+        String v = req.getParameter(key);
+        return v == null ? "" : v.trim();
+    }
+}
+
+========== FILE: src\main\java\com\skillbridge\web\RequestServlet.java ==========
+
+package com.skillbridge.web;
+
+import com.skillbridge.util.Db;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.*;
+
+import java.io.IOException;
+import java.sql.*;
+import java.util.*;
+
+@WebServlet("/app/requests/*")
+public class RequestServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse res)
+            throws ServletException, IOException {
+
+        Integer userId = (Integer) req.getSession().getAttribute("userId");
+
+        if (userId == null) {
+            res.sendRedirect(req.getContextPath() + "/login");
+            return;
+        }
+
+        try (Connection con = Db.get()) {
+
+            List<Map<String, Object>> skills = new ArrayList<>();
+            List<Map<String, Object>> requests = new ArrayList<>();
+
+            String search = req.getParameter("q");
+            String term = "%" + (search == null ? "" : search.trim()) + "%";
+
+            String skillSql = """
+                SELECT s.id, s.skill_name, s.description,
+                       u.id AS owner_id, u.full_name, u.college
+                FROM skills s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.user_id <> ?
+                  AND LOWER(s.skill_type) = 'teach'
+                  AND (
+                    LOWER(s.skill_name) LIKE LOWER(?)
+                    OR LOWER(u.full_name) LIKE LOWER(?)
+                    OR LOWER(COALESCE(s.description, '')) LIKE LOWER(?)
+                  )
+                ORDER BY s.created_at DESC
+                LIMIT 100
+                """;
+
+            try (PreparedStatement ps = con.prepareStatement(skillSql)) {
+                ps.setInt(1, userId);
+                ps.setString(2, term);
+                ps.setString(3, term);
+                ps.setString(4, term);
+
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Map<String, Object> row = new HashMap<>();
+                        row.put("id", rs.getInt("id"));
+                        row.put("skillName", rs.getString("skill_name"));
+                        row.put("description", rs.getString("description"));
+                        row.put("ownerId", rs.getInt("owner_id"));
+                        row.put("ownerName", rs.getString("full_name"));
+                        row.put("college", rs.getString("college"));
+                        skills.add(row);
+                    }
+                }
+            }
+
+            String requestSql = """
+                SELECT r.id,
+                       CASE WHEN r.requester_id = ?
+                            THEN receiver.full_name
+                            ELSE requester.full_name
+                       END AS other_name,
+                       sk.skill_name,
+                       r.status,
+                       r.created_at,
+                       CASE WHEN r.requester_id = ?
+                            THEN 'Sent by you'
+                            ELSE 'Received by you'
+                       END AS direction
+                FROM skill_requests r
+                LEFT JOIN users requester ON requester.id = r.requester_id
+                LEFT JOIN users receiver ON receiver.id = r.receiver_id
+                LEFT JOIN skills sk ON sk.id = r.skill_id
+                WHERE r.requester_id = ? OR r.receiver_id = ?
+                ORDER BY r.created_at DESC
+                LIMIT 100
+                """;
+
+            try (PreparedStatement ps = con.prepareStatement(requestSql)) {
+                ps.setInt(1, userId);
+                ps.setInt(2, userId);
+                ps.setInt(3, userId);
+                ps.setInt(4, userId);
+
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Map<String, Object> row = new HashMap<>();
+                        row.put("id", rs.getInt("id"));
+                        row.put("otherName", rs.getString("other_name"));
+                        row.put("skillName", rs.getString("skill_name"));
+                        row.put("status", rs.getString("status"));
+                        row.put("createdAt", rs.getTimestamp("created_at"));
+                        row.put("direction", rs.getString("direction"));
+                        requests.add(row);
+                    }
+                }
+            }
+
+            req.setAttribute("skills", skills);
+            req.setAttribute("requests", requests);
+            req.setAttribute("search", search == null ? "" : search);
+            req.getRequestDispatcher("/WEB-INF/views/requests.jsp")
+                    .forward(req, res);
+
+        } catch (SQLException ex) {
+            throw new ServletException("Unable to load learning requests.", ex);
+        }
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse res)
+            throws ServletException, IOException {
+
+        Integer userId = (Integer) req.getSession().getAttribute("userId");
+
+        if (userId == null) {
+            res.sendRedirect(req.getContextPath() + "/login");
+            return;
+        }
+
+        String action = value(req, "action");
+
+        try (Connection con = Db.get()) {
+            con.setAutoCommit(false);
+
+            try {
+                switch (action) {
+                    case "send" -> sendRequest(con, userId, req);
+                    case "accept" -> updateRequest(con, userId, req, "accepted");
+                    case "decline" -> updateRequest(con, userId, req, "cancelled");
+                    default -> throw new IllegalArgumentException("Invalid request action.");
+                }
+
+                con.commit();
+                req.getSession().setAttribute("flash", "Request updated successfully.");
+
+            } catch (Exception ex) {
+                con.rollback();
+                req.getSession().setAttribute(
+                        "flashError",
+                        ex.getMessage() == null ? "Unable to update request." : ex.getMessage()
+                );
+            }
+
+        } catch (SQLException ex) {
+            throw new ServletException("Request operation failed.", ex);
+        }
+
+        res.sendRedirect(req.getContextPath() + "/app/requests");
+    }
+
+    private void sendRequest(Connection con, int userId, HttpServletRequest req)
+            throws SQLException {
+
+        int skillId = integer(req, "skillId");
+
+        String checkSql = """
+            SELECT user_id, skill_name
+            FROM skills
+            WHERE id = ? AND LOWER(skill_type) = 'teach'
+            """;
+
+        int receiverId;
+        String skillName;
+
+        try (PreparedStatement ps = con.prepareStatement(checkSql)) {
+            ps.setInt(1, skillId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException("This skill is no longer available.");
+                }
+                receiverId = rs.getInt("user_id");
+                skillName = rs.getString("skill_name");
+            }
+        }
+
+        if (receiverId == userId) {
+            throw new IllegalArgumentException("You cannot send a request to yourself.");
+        }
+
+        String duplicateSql = """
+            SELECT COUNT(*)
+            FROM skill_requests
+            WHERE requester_id = ?
+              AND receiver_id = ?
+              AND skill_id = ?
+              AND LOWER(status) = 'pending'
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(duplicateSql)) {
+            ps.setInt(1, userId);
+            ps.setInt(2, receiverId);
+            ps.setInt(3, skillId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getInt(1) > 0) {
+                    throw new IllegalArgumentException("You already have a pending request for this skill.");
+                }
+            }
+        }
+
+        String insertSql = """
+            INSERT INTO skill_requests (requester_id, receiver_id, skill_id, status)
+            VALUES (?, ?, ?, 'pending')
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(insertSql)) {
+            ps.setInt(1, userId);
+            ps.setInt(2, receiverId);
+            ps.setInt(3, skillId);
+            ps.executeUpdate();
+        }
+
+        notifyUser(con, receiverId,
+                "New learning request",
+                "Someone has requested to learn: " + skillName,
+                "/app/requests");
+    }
+
+    private void updateRequest(Connection con, int userId,
+                               HttpServletRequest req, String newStatus)
+            throws SQLException {
+
+        int requestId = integer(req, "requestId");
+
+        String sql = """
+            UPDATE skill_requests
+            SET status = ?
+            WHERE id = ?
+              AND receiver_id = ?
+              AND LOWER(status) = 'pending'
+            RETURNING requester_id, skill_id
+            """;
+
+        int requesterId;
+        int skillId;
+
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, newStatus);
+            ps.setInt(2, requestId);
+            ps.setInt(3, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalArgumentException(
+                            "This request is no longer pending or does not belong to you.");
+                }
+                requesterId = rs.getInt("requester_id");
+                skillId = rs.getInt("skill_id");
+            }
+        }
+
+        String skillName = "your requested skill";
+
+        try (PreparedStatement ps = con.prepareStatement(
+                "SELECT skill_name FROM skills WHERE id = ?")) {
+            ps.setInt(1, skillId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) skillName = rs.getString(1);
+            }
+        }
+
+        String title = newStatus.equals("accepted")
+                ? "Learning request accepted"
+                : "Learning request declined";
+
+        String message = newStatus.equals("accepted")
+                ? "Your request for " + skillName + " was accepted."
+                : "Your request for " + skillName + " was declined.";
+
+        notifyUser(con, requesterId, title, message, "/app/requests");
+    }
+
+    private void notifyUser(Connection con, int userId,
+                            String title, String message, String url)
+            throws SQLException {
+
+        String sql = """
+            INSERT INTO notifications
+                (user_id, title, message, type, action_url)
+            VALUES (?, ?, ?, 'request', ?)
+            """;
+
+        try (PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.setString(2, title);
+            ps.setString(3, message);
+            ps.setString(4, url);
+            ps.executeUpdate();
+        }
+    }
+
+    private static int integer(HttpServletRequest req, String key) {
+        try {
+            return Integer.parseInt(value(req, key));
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Invalid request details.");
+        }
+    }
+
+    private static String value(HttpServletRequest req, String key) {
+        String value = req.getParameter(key);
+        return value == null ? "" : value.trim();
+    }
+}
+
+========== FILE: src\main\java\com\skillbridge\web\SecurityFilter.java ==========
+package com.skillbridge.web;
+import jakarta.servlet.*; import jakarta.servlet.annotation.WebFilter; import jakarta.servlet.http.*;
+import java.io.IOException; import java.util.UUID;
+@WebFilter("/*")
+public class SecurityFilter extends HttpFilter {
+  @Override protected void doFilter(HttpServletRequest q,HttpServletResponse s,FilterChain chain) throws IOException,ServletException {
+    q.setCharacterEncoding("UTF-8");
+    s.setHeader("X-Content-Type-Options","nosniff");
+    s.setHeader("Referrer-Policy","strict-origin-when-cross-origin");
+    s.setHeader("X-Frame-Options","DENY");
+    HttpSession session=q.getSession();
+    if(session.getAttribute("csrf")==null) session.setAttribute("csrf",UUID.randomUUID().toString());
+    if("POST".equals(q.getMethod()) && !session.getAttribute("csrf").equals(q.getParameter("csrf"))) { s.sendError(403); return; }
+    if(q.getServletPath().startsWith("/app/")) {
+      if(session.getAttribute("userId")==null) { s.sendRedirect(q.getContextPath()+"/login"); return; }
+      s.setHeader("Cache-Control","no-store");
+    }
+    chain.doFilter(q,s);
+  }
+}
+
+========== FILE: src\main\java\com\skillbridge\util\Db.java ==========
+
+package com.skillbridge.util;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+
+public final class Db {
+
+    private Db() {}
+
+    public static Connection get() throws SQLException {
+
+        try {
+            Class.forName("org.postgresql.Driver");
+        } catch (ClassNotFoundException e) {
+            throw new SQLException(
+                "PostgreSQL JDBC Driver not found.", e
+            );
+        }
+
+        String url = env(
+            "DB_URL",
+            "jdbc:postgresql://localhost:5432/skillbridge"
+        );
+
+        String user = env("DB_USER", "postgres");
+        String password = System.getenv("DB_PASSWORD");
+
+        if (password == null || password.isBlank()) {
+            throw new SQLException(
+                "DB_PASSWORD environment variable is not configured."
+            );
+        }
+
+        return DriverManager.getConnection(url, user, password);
+    }
+
+    private static String env(String key, String fallback) {
+        String value = System.getenv(key);
+        return value == null || value.isBlank()
+            ? fallback
+            : value;
+    }
+}
+
+========== FILE: src\main\webapp\WEB-INF\web.xml ==========
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.0">
+<session-config><session-timeout>60</session-timeout><cookie-config><http-only>true</http-only></cookie-config><tracking-mode>COOKIE</tracking-mode></session-config>
+<welcome-file-list><welcome-file>index.jsp</welcome-file></welcome-file-list>
+<error-page><error-code>500</error-code><location>/error.html</location></error-page>
+</web-app>
+
+========== FILE: src\main\webapp\WEB-INF\views\certificates.jsp ==========
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fmt" uri="jakarta.tags.fmt" %>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>My Certificates | SkillBridge</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <style>
+        body {
+            background: #f4f6fb;
+            font-family: 'Segoe UI', sans-serif;
+            color: #26334d;
+        }
+
+        .navbar {
+            background: #fff;
+            box-shadow: 0 3px 15px rgba(0,0,0,.06);
+        }
+
+        .brand-logo {
+            height: 45px;
+            max-width: 210px;
+            object-fit: contain;
+        }
+
+        .hero {
+            background: linear-gradient(120deg, #182d52, #315b91);
+            color: white;
+            border-radius: 22px;
+            padding: 34px;
+            margin-top: 28px;
+            box-shadow: 0 12px 30px rgba(25,45,80,.16);
+        }
+
+        .panel {
+            background: white;
+            border-radius: 18px;
+            padding: 25px;
+            box-shadow: 0 5px 22px rgba(0,0,0,.05);
+            margin-top: 25px;
+        }
+
+        .certificate-card {
+            border: 1px solid #e8eaf0;
+            border-radius: 15px;
+            padding: 20px;
+            height: 100%;
+            transition: .2s;
+        }
+
+        .certificate-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 25px rgba(0,0,0,.08);
+        }
+
+        .gold {
+            color: #b58a36;
+        }
+
+        .btn-gold {
+            background: #bd923e;
+            color: white;
+            border: none;
+        }
+
+        .btn-gold:hover {
+            background: #a77c2c;
+            color: white;
+        }
+
+        .status {
+            background: #eaf7ef;
+            color: #25834c;
+            border-radius: 20px;
+            padding: 5px 12px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+    </style>
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+
+<body>
+
+<nav class="navbar navbar-expand-lg">
+    <div class="container">
+        <a class="navbar-brand"
+           href="${pageContext.request.contextPath}/app/dashboard">
+            <img class="brand-logo"
+                 src="${pageContext.request.contextPath}/assets/logo.png"
+                 alt="SkillBridge">
+        </a>
+
+        <a class="btn btn-outline-primary"
+           href="${pageContext.request.contextPath}/app/dashboard">
+            Dashboard
+        </a>
+    </div>
+</nav>
+
+<div class="container pb-5">
+
+    <section class="hero">
+        <h2 class="fw-bold">My Certificates</h2>
+        <p class="mb-0">
+            Celebrate your learning journey with verified SkillBridge certificates.
+        </p>
+    </section>
+
+    <c:if test="${param.issued == '1'}">
+        <div class="alert alert-success mt-3">
+            Your certificate has been issued successfully!
+        </div>
+    </c:if>
+
+    <c:if test="${param.alreadyIssued == '1'}">
+        <div class="alert alert-info mt-3">
+            A certificate has already been issued for this session.
+        </div>
+    </c:if>
+
+    <section class="panel">
+        <h4 class="fw-bold mb-3">Eligible Completed Sessions</h4>
+        <p class="text-secondary">
+            Certificates can be issued after both participants confirm session completion.
+        </p>
+
+        <div class="row g-3">
+
+            <c:forEach var="item" items="${eligibleSessions}">
+                <div class="col-md-6 col-lg-4">
+                    <div class="certificate-card">
+                        <div class="gold fw-bold mb-2">
+                            <i class="bi bi-award"></i> COMPLETED
+                        </div>
+
+                        <h5 class="fw-bold">
+                            <c:out value="${item.skillName}"/>
+                        </h5>
+
+                        <p class="text-secondary small">
+                            Session #${item.sessionId}
+                        </p>
+
+                        <p class="small">
+                            Completion:
+                            <c:out value="${item.completionDate}"/>
+                        </p>
+
+                        <form method="post"
+                              action="${pageContext.request.contextPath}/app/certificates">
+
+                            <input type="hidden" name="csrf"
+                                   value="${sessionScope.csrf}">
+
+                            <input type="hidden" name="action" value="issue">
+
+                            <input type="hidden" name="sessionId"
+                                   value="${item.sessionId}">
+
+                            <button class="btn btn-gold w-100"
+                                    type="submit">
+                                Issue Certificate
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </c:forEach>
+
+            <c:if test="${empty eligibleSessions}">
+                <div class="col-12">
+                    <div class="text-center text-secondary py-4">
+                        <h5>No eligible completed sessions yet.</h5>
+                        <p>Complete a session with both participants' confirmation to earn a certificate.</p>
+                    </div>
+                </div>
+            </c:if>
+
+        </div>
+    </section>
+
+    <section class="panel">
+        <h4 class="fw-bold mb-4">Issued Certificates</h4>
+
+        <div class="row g-3">
+
+            <c:forEach var="cert" items="${issuedCertificates}">
+                <div class="col-md-6 col-lg-4">
+                    <div class="certificate-card">
+
+                        <span class="status">VERIFIED RECORD</span>
+
+                        <h5 class="fw-bold mt-3">
+                            <c:out value="${cert.skill}"/>
+                        </h5>
+
+                        <p class="small text-secondary mb-1">
+                            Certificate ID
+                        </p>
+
+                        <p class="fw-bold gold">
+                            <c:out value="${cert.code}"/>
+                        </p>
+
+                        <p class="small text-secondary">
+                            Completed:
+                            <c:out value="${cert.completionDate}"/>
+                        </p>
+
+                        <a class="btn btn-primary w-100"
+                           href="${pageContext.request.contextPath}/app/certificates/download?id=${cert.id}">
+                            Download PDF
+                        </a>
+                    </div>
+                </div>
+            </c:forEach>
+
+            <c:if test="${empty issuedCertificates}">
+                <div class="col-12 text-center text-secondary py-3">
+                    No certificates issued yet.
+                </div>
+            </c:if>
+
+        </div>
+    </section>
+
+</div>
+
+</body>
+</html>
+
+
+========== FILE: src\main\webapp\WEB-INF\views\verify-certificate.jsp ==========
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>Certificate Verification | SkillBridge</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <style>
+        body {
+            background: linear-gradient(135deg, #edf2fa, #f9f7f0);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Segoe UI', sans-serif;
+            padding: 20px;
+        }
+
+        .verify-card {
+            background: white;
+            border-radius: 22px;
+            padding: 35px;
+            max-width: 620px;
+            width: 100%;
+            box-shadow: 0 15px 45px rgba(0,0,0,.09);
+        }
+
+        .brand-logo {
+            height: 55px;
+            max-width: 220px;
+            object-fit: contain;
+        }
+
+        .valid {
+            color: #198754;
+        }
+
+        .invalid {
+            color: #dc3545;
+        }
+
+        .detail {
+            background: #f6f8fc;
+            border-radius: 12px;
+            padding: 13px 16px;
+            margin-top: 12px;
+        }
+
+        .detail small {
+            color: #758097;
+            display: block;
+        }
+    </style>
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+</head>
+
+<body>
+
+<div class="verify-card">
+
+    <div class="text-center mb-4">
+        <img class="brand-logo"
+             src="${pageContext.request.contextPath}/assets/logo.png"
+             alt="SkillBridge">
+        <h3 class="fw-bold mt-3">Certificate Verification</h3>
+    </div>
+
+    <c:choose>
+        <c:when test="${valid}">
+            <div class="text-center valid mb-4">
+                <h2 class="fw-bold">Certificate Verified</h2>
+                <p>This certificate is an authentic SkillBridge record.</p>
+            </div>
+
+            <div class="detail">
+                <small>Learner Name</small>
+                <strong><c:out value="${certificate.learner}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Completed Skill</small>
+                <strong><c:out value="${certificate.skill}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Certificate ID</small>
+                <strong><c:out value="${certificate.code}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Completion Date</small>
+                <strong><c:out value="${certificate.completionDate}"/></strong>
+            </div>
+
+            <div class="detail">
+                <small>Issued At</small>
+                <strong><c:out value="${certificate.issuedAt}"/></strong>
+            </div>
+        </c:when>
+
+        <c:otherwise>
+            <div class="text-center invalid">
+                <h2 class="fw-bold">Certificate Not Verified</h2>
+                <p>
+                    The certificate token is invalid or no matching certificate exists.
+                </p>
+            </div>
+        </c:otherwise>
+    </c:choose>
+
+    <div class="text-center mt-4">
+        <a href="${pageContext.request.contextPath}/"
+           class="btn btn-outline-primary">
+            Back to SkillBridge
+        </a>
+    </div>
+
+</div>
+
+</body>
+</html>
+
+
+========== FILE: src\main\webapp\WEB-INF\views\sessions.jsp ==========
+
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learning Sessions | SkillBridge</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="${pageContext.request.contextPath}/css/app.css" rel="stylesheet">
+<style>
+.session-wrap{max-width:1180px;margin:auto}
+.session-hero{padding:32px;border-radius:22px;background:linear-gradient(120deg,#102d46,#176b72);color:white;margin-bottom:26px}
+.session-card{border:1px solid #e5edf0;border-radius:19px;background:#fff;padding:22px;height:100%;box-shadow:0 8px 24px rgba(16,45,70,.05)}
+.session-card:hover{box-shadow:0 12px 28px rgba(16,45,70,.1);transition:.2s}
+.muted{color:#6b7b87}
+.session-status{display:inline-block;padding:6px 12px;border-radius:30px;font-size:12px;font-weight:700;text-transform:capitalize}
+.scheduled{background:#e1efff;color:#18589a}
+.completed{background:#dff6e9;color:#137342}
+.cancelled{background:#fce7e7;color:#a52b2b}
+.section-title{font-weight:800;color:#17344a}
+</style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg px-3 bg-white border-bottom">
+ <a class="navbar-brand brand" href="${pageContext.request.contextPath}/app/dashboard">
+  <img class="brand-logo" src="${pageContext.request.contextPath}/assets/logo.png" alt="SkillBridge">
+ </a>
+ <div class="ms-auto">
+  <a class="btn btn-outline-secondary btn-sm" href="${pageContext.request.contextPath}/app/dashboard">Dashboard</a>
+ </div>
+</nav>
+
+<div class="container-fluid py-4">
+<div class="session-wrap">
+
+ <div class="session-hero">
+  <div class="small text-uppercase fw-bold opacity-75">SkillBridge • Learn Together</div>
+  <h1 class="display-6 fw-bold mt-2">Learning Sessions</h1>
+  <p class="mb-0 opacity-75">Plan your learning meetings, connect with partners and track your progress.</p>
+ </div>
+
+ <c:if test="${not empty sessionScope.sessionFlash}">
+  <div class="alert alert-success"><c:out value="${sessionScope.sessionFlash}"/></div>
+  <c:remove var="sessionFlash" scope="session"/>
+ </c:if>
+ <c:if test="${not empty sessionScope.sessionFlashError}">
+  <div class="alert alert-danger"><c:out value="${sessionScope.sessionFlashError}"/></div>
+  <c:remove var="sessionFlashError" scope="session"/>
+ </c:if>
+
+ <section class="mb-5">
+  <h2 class="h4 section-title mb-1">Schedule a new session</h2>
+  <p class="muted mb-3">Only accepted learning requests can be scheduled.</p>
+
+  <div class="row g-3">
+   <c:choose>
+    <c:when test="${empty acceptedRequests}">
+     <div class="col-12">
+      <div class="session-card text-center py-4">
+       <h3 class="h6 fw-bold">No accepted requests available</h3>
+       <p class="muted mb-0">Once a learning request is accepted, you can schedule a session here.</p>
+      </div>
+     </div>
+    </c:when>
+    <c:otherwise>
+     <c:forEach items="${acceptedRequests}" var="r">
+      <div class="col-lg-6">
+       <div class="session-card">
+        <span class="badge text-bg-light">Accepted request #<c:out value="${r.id}"/></span>
+        <h3 class="h5 fw-bold mt-3"><c:out value="${r.skillName}"/></h3>
+        <p class="muted small mb-3">
+         <c:out value="${r.requesterName}"/> • <c:out value="${r.receiverName}"/>
+        </p>
+
+        <form method="post" action="${pageContext.request.contextPath}/app/sessions" class="row g-2">
+         <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+         <input type="hidden" name="action" value="schedule">
+         <input type="hidden" name="requestId" value="${r.id}">
+
+         <div class="col-md-6">
+          <label class="form-label small fw-semibold">Session date</label>
+          <input type="date" name="sessionDate" class="form-control" required>
+         </div>
+         <div class="col-md-6">
+          <label class="form-label small fw-semibold">Start time</label>
+          <input type="time" name="sessionTime" class="form-control" required>
+         </div>
+         <div class="col-12">
+          <label class="form-label small fw-semibold">Duration</label>
+          <select name="duration" class="form-select" required>
+           <option value="30">30 minutes</option>
+           <option value="45">45 minutes</option>
+           <option value="60" selected>60 minutes</option>
+           <option value="90">90 minutes</option>
+           <option value="120">2 hours</option>
+           <option value="180">3 hours</option>
+          </select>
+         </div>
+         <div class="col-12">
+          <label class="form-label small fw-semibold">Session agenda / notes</label>
+          <textarea name="notes" class="form-control" rows="2" maxlength="1000"
+                    placeholder="What would you like to learn in this session?"></textarea>
+         </div>
+         <div class="col-12 d-grid mt-2">
+          <button class="btn btn-primary">Schedule session</button>
+         </div>
+        </form>
+       </div>
+      </div>
+     </c:forEach>
+    </c:otherwise>
+   </c:choose>
+  </div>
+ </section>
+
+ <section>
+  <h2 class="h4 section-title mb-1">Your sessions</h2>
+  <p class="muted mb-3">Manage meetings, confirm completion and share feedback.</p>
+
+  <div class="row g-3">
+   <c:choose>
+    <c:when test="${empty sessions}">
+     <div class="col-12">
+      <div class="session-card text-center py-5">
+       <h3 class="h5 fw-bold">No sessions yet</h3>
+       <p class="muted mb-0">Your scheduled learning sessions will appear here.</p>
+      </div>
+     </div>
+    </c:when>
+    <c:otherwise>
+     <c:forEach items="${sessions}" var="s">
+      <div class="col-lg-6">
+       <div class="session-card">
+
+        <div class="d-flex justify-content-between align-items-start gap-2">
+         <div>
+          <span class="badge text-bg-light">Session #<c:out value="${s.id}"/></span>
+          <h3 class="h5 fw-bold mt-2 mb-1"><c:out value="${s.skillName}"/></h3>
+         </div>
+         <span class="session-status ${s.status eq 'scheduled' ? 'scheduled' : ''}
+           ${s.status eq 'completed' ? 'completed' : ''}
+           ${s.status eq 'cancelled' ? 'cancelled' : ''}">
+          <c:out value="${s.status}"/>
+         </span>
+        </div>
+
+        <div class="small muted mt-2">
+         <div><strong>Participants:</strong>
+          <c:out value="${s.requesterName}"/> and <c:out value="${s.receiverName}"/>
+         </div>
+         <div><strong>Date:</strong> <c:out value="${s.date}"/></div>
+         <div><strong>Time:</strong> <c:out value="${s.time}"/></div>
+         <div><strong>Duration:</strong> <c:out value="${s.duration}"/> minutes</div>
+         <div><strong>Schedule:</strong> <c:out value="${s.direction}"/></div>
+        </div>
+
+        <c:if test="${not empty s.notes}">
+         <div class="mt-3 p-3 rounded-3 bg-light small">
+          <strong>Agenda:</strong> <c:out value="${s.notes}"/>
+         </div>
+        </c:if>
+
+        <c:if test="${not empty s.meetingLink}">
+         <div class="mt-3">
+          <a class="btn btn-outline-primary btn-sm" href="<c:out value='${s.meetingLink}'/>"
+             target="_blank" rel="noopener noreferrer">Open meeting link</a>
+         </div>
+        </c:if>
+
+        <c:if test="${s.status eq 'scheduled'}">
+         <hr>
+         <form method="post" action="${pageContext.request.contextPath}/app/sessions" class="mb-3">
+          <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+          <input type="hidden" name="action" value="link">
+          <input type="hidden" name="sessionId" value="${s.id}">
+          <label class="form-label small fw-semibold">Meeting link (HTTP / HTTPS)</label>
+          <div class="input-group">
+           <input class="form-control" type="url" name="meetingLink"
+                  placeholder="https://meet.google.com/..." required>
+           <button class="btn btn-outline-primary">Save link</button>
+          </div>
+         </form>
+
+         <div class="d-flex flex-wrap gap-2">
+          <form method="post" action="${pageContext.request.contextPath}/app/sessions">
+           <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+           <input type="hidden" name="action" value="complete">
+           <input type="hidden" name="sessionId" value="${s.id}">
+           <button class="btn btn-success btn-sm">Confirm completion</button>
+          </form>
+          <form method="post" action="${pageContext.request.contextPath}/app/sessions"
+                onsubmit="return confirm('Are you sure you want to cancel this session?');">
+           <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+           <input type="hidden" name="action" value="cancel">
+           <input type="hidden" name="sessionId" value="${s.id}">
+           <button class="btn btn-outline-danger btn-sm">Cancel session</button>
+          </form>
+         </div>
+
+         <div class="small muted mt-2">
+          Completion confirmations: <c:out value="${s.completionCount}"/> / 2
+         </div>
+        </c:if>
+
+        <c:if test="${s.status eq 'completed'}">
+         <hr>
+         <div class="small text-success fw-semibold mb-2">
+          Session completed successfully.
+         </div>
+         <form method="post" action="${pageContext.request.contextPath}/app/sessions">
+          <input type="hidden" name="csrf" value="${sessionScope.csrf}">
+          <input type="hidden" name="action" value="feedback">
+          <input type="hidden" name="sessionId" value="${s.id}">
+          <label class="form-label small fw-semibold">Your rating</label>
+          <select name="rating" class="form-select mb-2" required>
+           <option value="">Choose rating</option>
+           <option value="5">????? - Excellent</option>
+           <option value="4">???? - Very good</option>
+           <option value="3">??? - Good</option>
+           <option value="2">?? - Fair</option>
+           <option value="1">? - Needs improvement</option>
+          </select>
+          <label class="form-label small fw-semibold">Feedback</label>
+          <textarea name="feedback" class="form-control mb-2" rows="2"
+                    maxlength="1000" placeholder="Share your learning experience..."></textarea>
+          <button class="btn btn-outline-primary btn-sm">Submit / Update feedback</button>
+         </form>
+         <div class="small muted mt-2">
+          Feedback submitted: <c:out value="${s.feedbackCount}"/> / 2
+         </div>
+        </c:if>
+
+       </div>
+      </div>
+     </c:forEach>
+    </c:otherwise>
+   </c:choose>
+  </div>
+ </section>
+
+</div>
+</div>
+</body>
+</html>
+
+
+========== FILE: pom.xml ==========
+
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.skillbridge</groupId>
+    <artifactId>skillbridge</artifactId>
+    <version>1.0</version>
+    <packaging>war</packaging>
+
+    <properties>
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+
+        <!-- Jakarta Servlet API -->
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+            <version>6.0.0</version>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- JSTL API -->
+        <dependency>
+            <groupId>jakarta.servlet.jsp.jstl</groupId>
+            <artifactId>jakarta.servlet.jsp.jstl-api</artifactId>
+            <version>3.0.0</version>
+        </dependency>
+
+        <!-- JSTL Implementation -->
+        <dependency>
+            <groupId>org.glassfish.web</groupId>
+            <artifactId>jakarta.servlet.jsp.jstl</artifactId>
+            <version>3.0.1</version>
+        </dependency>
+
+        <!-- PostgreSQL Database -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>42.7.7</version>
+        </dependency>
+
+        <!-- BCrypt Password Hashing -->
+        <dependency>
+            <groupId>org.mindrot</groupId>
+            <artifactId>jbcrypt</artifactId>
+            <version>0.4</version>
+        </dependency>
+
+        <!-- Email OTP Support -->
+        <dependency>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
+            <version>2.0.3</version>
+        </dependency>
+
+        <!-- PDF Certificate Generation (Java 17 compatible) -->
+        <dependency>
+            <groupId>com.github.librepdf</groupId>
+            <artifactId>openpdf</artifactId>
+            <version>2.0.5</version>
+        </dependency>
+
+        <!-- QR Code Generation -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.3</version>
+        </dependency>
+
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>javase</artifactId>
+            <version>3.5.3</version>
+        </dependency>
+
+    </dependencies>
+
+    <build>
+        <finalName>skillbridge</finalName>
+
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-war-plugin</artifactId>
+                <version>3.4.0</version>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
